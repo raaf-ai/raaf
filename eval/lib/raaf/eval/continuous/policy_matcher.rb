@@ -188,7 +188,7 @@ module RAAF
         def daily_limit_reached?(policy)
           return false if policy.max_daily_evaluations.nil?
 
-          policy.at_daily_limit?
+          policy.ahead_of_daily_pace?
         end
 
         ##

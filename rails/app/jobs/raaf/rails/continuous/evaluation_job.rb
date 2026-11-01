@@ -96,9 +96,9 @@ module RAAF
           # Checked before start!, so a span over the limit costs a row and no
           # model call. A manual evaluation is exempt: somebody pressed a button
           # and is entitled to an answer.
-          if !manual && policy.at_daily_limit?
+          if !manual && policy.ahead_of_daily_pace?
             RAAF.logger.info(
-              "[ContinuousEval] Policy #{policy.id} is at its daily limit " \
+              "[ContinuousEval] Policy #{policy.id} is ahead of its daily pace " \
               "(#{policy.today_evaluation_count}/#{policy.max_daily_evaluations}); skipping span #{span_id}"
             )
             queue_item.cancel!
@@ -142,6 +142,8 @@ module RAAF
                                 policy.evaluators_for_auto_evaluation
                               end
 
+          evaluators_to_run = evaluators_due_today(evaluators_to_run, policy) unless @manual_evaluation
+
           if evaluators_to_run.empty?
             RAAF.logger.info "[ContinuousEval] No evaluators to run (all checks may be manual trigger mode)"
             return results
@@ -164,6 +166,18 @@ module RAAF
           end
 
           results
+        end
+
+        ##
+        # An entry may run on one of the day's samples instead of all of them, so a
+        # dear replay can be sampled less often than the cheap judges beside it.
+        # Counted from 1, and read before this evaluation is counted.
+        def evaluators_due_today(evaluators, policy)
+          evaluators.select do |config|
+            only_on = config["only_on_daily_sample"] || config[:only_on_daily_sample]
+
+            only_on.nil? || policy.today_evaluation_count + 1 == only_on
+          end
         end
 
         ##

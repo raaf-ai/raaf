@@ -178,7 +178,7 @@ module RAAF
         #   policy.sampling_mode = "all"      # Evaluate every matching span
         #   policy.sampling_mode = "every_n"  # Deterministic (e.g., every 5th)
         def should_sample?
-          return false if at_daily_limit?
+          return false if ahead_of_daily_pace?
 
           case sampling_mode
           when "all"
@@ -214,6 +214,28 @@ module RAAF
 
           reset_daily_counter_if_needed
           today_evaluation_count >= max_daily_evaluations
+        end
+
+        ##
+        # Has this policy already used what the cap allows by this time of day?
+        #
+        # A cap alone is spent by whatever arrives first. A policy capped at 4 on an
+        # agent that runs all day graded the hours after midnight and nothing else:
+        # 169 of 180 samples fell before 10:00, and the three busiest hours of the
+        # afternoon held 32% of the runs and one sample. So the day is divided into
+        # one slot per evaluation, and each slot releases one more.
+        #
+        # Unused slots carry forward, so a quiet morning loses nothing. Being at the
+        # limit always counts as ahead, so this also covers #at_daily_limit?.
+        #
+        # @param now [Time]
+        # @return [Boolean]
+        def ahead_of_daily_pace?(now = Time.current)
+          return false if max_daily_evaluations.nil?
+
+          reset_daily_counter_if_needed
+          released = (now.seconds_since_midnight / 1.day.to_f * max_daily_evaluations).floor + 1
+          today_evaluation_count >= [ released, max_daily_evaluations ].min
         end
 
         ##

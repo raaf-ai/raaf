@@ -201,10 +201,25 @@ RSpec.describe RAAF::Eval::Continuous::PolicyMatcher do
         expect(matcher.should_evaluate?(limited_policy)).to be false
       end
 
-      it "returns true when under daily limit" do
+      it "returns true when under daily limit and behind its pace" do
         limited_policy.update!(today_evaluation_count: 5)
+        allow(Time).to receive(:current).and_return(Time.current.end_of_day)
         matcher = described_class.new(span)
         expect(matcher.should_evaluate?(limited_policy)).to be true
+      end
+
+      it "holds back a burst at the start of the day", :aggregate_failures do
+        limited_policy.update!(today_evaluation_count: 1, count_reset_date: Date.current)
+        just_after_midnight = Time.current.beginning_of_day + 5.minutes
+
+        expect(limited_policy.ahead_of_daily_pace?(just_after_midnight)).to be true
+        expect(limited_policy.ahead_of_daily_pace?(just_after_midnight + 3.hours)).to be false
+      end
+
+      it "lets a quiet morning carry forward" do
+        limited_policy.update!(today_evaluation_count: 0, count_reset_date: Date.current)
+
+        expect(limited_policy.ahead_of_daily_pace?(Time.current.end_of_day)).to be false
       end
     end
   end
