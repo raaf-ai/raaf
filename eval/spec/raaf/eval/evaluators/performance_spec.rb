@@ -36,12 +36,26 @@ RSpec.describe "Performance Evaluators" do
     context "without baseline" do
       let(:result) { { tokens: 100 } }
 
-      it "returns passing result with no baseline" do
+      it "reaches no verdict when it has no budget either", :aggregate_failures do
         result = evaluator.evaluate(field_context)
 
-        expect(result[:label]).to eq("good")
-        expect(result[:score]).to eq(1.0)
-        expect(result[:message]).to include("No baseline")
+        expect(result[:error]).to be(true)
+        expect(RAAF::Eval::FieldStatus.for(result)).to eq("error")
+        expect(result[:message]).to include("Not graded")
+      end
+
+      it "grades against the budget", :aggregate_failures do
+        expect(evaluator.evaluate(field_context, good_threshold_tokens: 100, average_threshold_tokens: 200)[:label]).to eq("good")
+        expect(evaluator.evaluate(field_context, good_threshold_tokens: 50, average_threshold_tokens: 100)[:label]).to eq("average")
+        expect(evaluator.evaluate(field_context, good_threshold_tokens: 50, average_threshold_tokens: 60)[:label]).to eq("bad")
+      end
+    end
+
+    context "without a token count" do
+      let(:result) { { tokens: nil } }
+
+      it "reaches no verdict, even with a budget" do
+        expect(evaluator.evaluate(field_context, good_threshold_tokens: 100)[:error]).to be(true)
       end
     end
   end

@@ -28,18 +28,15 @@ module RAAF
             current_tokens = field_context.value
             baseline_tokens = field_context.baseline_value
 
-            # Handle missing baseline
-            unless baseline_tokens
-              return {
-                label: "good",
-                score: 1.0,
-                details: { current_tokens: current_tokens, no_baseline: true },
-                message: "[GOOD] No baseline available for comparison"
-              }
-            end
+            budget = options[:good_threshold_tokens] || options[:average_threshold_tokens]
+
+            # With nothing to compare against there is no verdict to give. This
+            # used to answer good 1.0, and it ran before the budget was read, so
+            # every budget a definition declared went unused.
+            return ungraded(current_tokens) unless current_tokens.is_a?(Numeric) && (budget || baseline_tokens)
 
             # Use discrete thresholds if provided (RECOMMENDED)
-            if options[:good_threshold_tokens] || options[:average_threshold_tokens]
+            if budget
               label = calculate_label_from_discrete_thresholds(
                 current_tokens,
                 good_threshold_tokens: options[:good_threshold_tokens],
@@ -90,6 +87,18 @@ module RAAF
           end
 
           private
+
+          # An :error result files the row under "error" with no score, the way a
+          # crashed check is filed, so it stays out of every mean.
+          def ungraded(current_tokens)
+            {
+              label: "bad",
+              score: 0.0,
+              error: true,
+              details: { current_tokens: current_tokens, no_baseline: true },
+              message: "Not graded: needs a token count and either a budget or a baseline"
+            }
+          end
 
           def calculate_score(percentage_change, max_increase_pct)
             return 1.0 if percentage_change <= 0 # Improvement or no change
