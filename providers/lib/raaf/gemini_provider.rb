@@ -49,13 +49,16 @@ module RAAF
       # Default Gemini API endpoint
       DEFAULT_API_BASE = "https://generativelanguage.googleapis.com"
 
-      # List of supported Gemini models (updated December 2025)
+      # List of supported Gemini models (updated November 2026)
       # Note: Gemini 1.5 and 1.0 models were deprecated April 29, 2025
       # See: https://ai.google.dev/gemini-api/docs/models
       SUPPORTED_MODELS = %w[
+        gemini-4-argon
         gemini-3.8-flash
         gemini-3.6-flash
         gemini-3.5-flash-lite
+        gemini-3.1-pro-preview
+        gemini-3.1-flash-lite
         gemini-3-pro-preview
         gemini-3-pro-image-preview
         gemini-3-flash-preview

@@ -47,9 +47,14 @@ module RAAF
       # Moonshot API base URL (OpenAI-compatible endpoint)
       API_BASE = "https://api.moonshot.cn/v1"
 
-      # Kimi K2 available models
-      # Includes both instruction-following and reasoning variants
+      # Kimi available models
       SUPPORTED_MODELS = %w[
+        kimi-k3.1-pro
+        kimi-k3.1-pro-highspeed
+        kimi-k3
+        kimi-k2.7-code
+        kimi-k2.7-code-highspeed
+        kimi-k2.6
         kimi-k2-instruct
         kimi-k2-thinking
         moonshot-v1-8k

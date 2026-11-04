@@ -309,7 +309,6 @@ RSpec.describe RAAF::Usage::CostCalculator do
 
       it "returns false for unknown models" do
         expect(described_class.pricing_available?("unknown-model")).to be false
-        expect(described_class.pricing_available?("gpt-5")).to be false
       end
     end
 
@@ -485,6 +484,50 @@ RSpec.describe RAAF::Usage::CostCalculator do
                                                                               .and_return({ input: 0.75, output: 3.75 })
 
       expect(described_class.get_pricing("gemini-3.8-flash", at: Date.new(2027, 1, 1))).to include(input: 1.50, output: 7.50)
+    end
+  end
+
+  describe "vendor list prices, checked 2026-11-04" do
+    # USD per 1M tokens, from each vendor's own pricing page.
+    {
+      "gpt-6.1-sol" => [2.00, 10.00],
+      "gpt-6-luna" => [0.10, 0.50],
+      "gpt-5.6-terra" => [2.00, 12.00],
+      "gpt-5" => [1.25, 10.00],
+      "o3" => [2.00, 8.00],
+      "claude-opus-5-5" => [4.00, 20.00],
+      "claude-fable-5-1" => [10.00, 50.00],
+      "claude-sonnet-5-5" => [2.00, 10.00],
+      "claude-haiku-5-5" => [0.10, 0.50],
+      "claude-haiku-4-5" => [1.00, 5.00],
+      "gemini-3.5-flash-lite" => [0.30, 2.50],
+      "gemini-3.1-pro-preview" => [2.00, 12.00],
+      "gemini-3.1-flash-lite" => [0.25, 1.50],
+      "grok-4.7" => [2.00, 6.00],
+      "grok-4.3" => [1.25, 2.50],
+      "grok-build-0.1" => [1.00, 2.00],
+      "deepseek-flash" => [0.30, 1.20],
+      "deepseek-v4-pro" => [1.32, 3.96],
+      "kimi-k3.1-pro" => [2.00, 10.00],
+      "kimi-k2.7-code" => [0.95, 4.00],
+      "glm-5.3" => [1.40, 4.40],
+      "glm-4.7-flash" => [0.00, 0.00],
+      "qwen3.8-max" => [2.00, 6.00],
+      "qwen3.7-flash" => [0.03, 0.13],
+      "command-r-plus-08-2024" => [2.50, 10.00]
+    }.each do |model, (input, output)|
+      it "prices #{model} at $#{input} in and $#{output} out" do
+        cost = described_class.calculate_cost({ input_tokens: 1_000_000, output_tokens: 1_000_000 }, model: model)
+
+        expect(cost).to include(input_cost: input, output_cost: output)
+      end
+    end
+
+    it "raises gemini-4-argon's introductory price on 2026-12-01" do
+      usage = { input_tokens: 1_000_000, output_tokens: 1_000_000 }
+
+      expect(described_class.calculate_cost(usage, model: "gemini-4-argon", at: Date.new(2026, 11, 30))[:total_cost]).to eq(12.0)
+      expect(described_class.calculate_cost(usage, model: "gemini-4-argon", at: Date.new(2026, 12, 1))[:total_cost]).to eq(24.0)
     end
   end
 end

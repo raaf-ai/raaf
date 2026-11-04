@@ -26,6 +26,7 @@ module RAAF
       USAGE_PROVIDER_KEY = "deepseek"
 
       SUPPORTED_MODELS = %w[
+        deepseek-flash
         deepseek-v4-pro
         deepseek-v4-flash
         deepseek-chat

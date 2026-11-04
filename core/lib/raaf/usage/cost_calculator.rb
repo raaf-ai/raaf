@@ -29,8 +29,50 @@ module RAAF
         "gpt-4-turbo-2024-04-09" => { input: 10.00, output: 30.00 },
         "gpt-4" => { input: 30.00, output: 60.00 },
         "gpt-3.5-turbo" => { input: 0.50, output: 1.50 },
+        # List prices checked 2026-11-04 against
+        # https://developers.openai.com/api/docs/pricing. Models with a long-context
+        # rate use the rate for up to 272k input tokens.
+        "gpt-6.1-sol" => { input: 2.00, output: 10.00 },
+        "gpt-6.1-terra" => { input: 1.00, output: 5.00 },
+        "gpt-6-astra" => { input: 10.00, output: 50.00 },
+        "gpt-6-sol" => { input: 2.00, output: 10.00 },
+        "gpt-6-luna" => { input: 0.10, output: 0.50 },
+        "gpt-5.6-sol" => { input: 4.00, output: 20.00 },
+        "gpt-5.6-terra" => { input: 2.00, output: 12.00 },
+        "gpt-5.6-luna" => { input: 0.20, output: 1.20 },
+        "gpt-5.5" => { input: 5.00, output: 30.00 },
+        "gpt-5.5-pro" => { input: 30.00, output: 180.00 },
+        "gpt-5.4" => { input: 2.50, output: 15.00 },
+        "gpt-5.4-pro" => { input: 30.00, output: 180.00 },
+        "gpt-5.4-mini" => { input: 0.75, output: 4.50 },
+        "gpt-5.4-nano" => { input: 0.20, output: 1.25 },
+        "gpt-5.2" => { input: 1.75, output: 14.00 },
+        "gpt-5.2-pro" => { input: 21.00, output: 168.00 },
+        "gpt-5.1" => { input: 1.25, output: 10.00 },
+        "gpt-5" => { input: 1.25, output: 10.00 },
+        "gpt-5-mini" => { input: 0.25, output: 2.00 },
+        "gpt-5-nano" => { input: 0.05, output: 0.40 },
+        "gpt-5-pro" => { input: 15.00, output: 120.00 },
+        "gpt-4.1" => { input: 2.00, output: 8.00 },
+        "gpt-4.1-mini" => { input: 0.40, output: 1.60 },
+        "o3" => { input: 2.00, output: 8.00 },
+        "o3-pro" => { input: 20.00, output: 80.00 },
 
         # Anthropic Claude
+        # First-party prices checked 2026-11-04. Haiku 5.5 uses the rate for prompts
+        # up to 100k tokens; above that it costs $0.50/$2.50.
+        "claude-fable-5-1" => { input: 10.00, output: 50.00 },
+        "claude-fable-5" => { input: 10.00, output: 50.00 },
+        "claude-opus-5-5" => { input: 4.00, output: 20.00 },
+        "claude-opus-5" => { input: 5.00, output: 25.00 },
+        "claude-opus-4-8" => { input: 5.00, output: 25.00 },
+        "claude-opus-4-7" => { input: 5.00, output: 25.00 },
+        "claude-opus-4-6" => { input: 5.00, output: 25.00 },
+        "claude-sonnet-5-5" => { input: 2.00, output: 10.00 },
+        "claude-sonnet-5" => { input: 2.00, output: 10.00 },
+        "claude-sonnet-4-6" => { input: 3.00, output: 15.00 },
+        "claude-haiku-5-5" => { input: 0.10, output: 0.50 },
+        "claude-haiku-4-5" => { input: 1.00, output: 5.00 },
         "claude-3-5-sonnet-20241022" => { input: 3.00, output: 15.00 },
         "claude-3-5-sonnet-20240620" => { input: 3.00, output: 15.00 },
         "claude-3-5-haiku-20241022" => { input: 0.80, output: 4.00 },
@@ -45,10 +87,16 @@ module RAAF
         # Gemini 2.5 Pro is tiered on prompt size (1.25/10.00 up to 200k input
         # tokens, 2.50/15.00 above it); a flat table cannot express that, so the
         # common tier is used and long-prompt Pro calls read low.
-        # Gemini 3.6 and 3.8 Flash carry their launch price here; PRICE_CHANGES
-        # holds what they cost from 2027-01-01.
+        # Gemini 4 Argon, 3.6 and 3.8 Flash carry their launch price here;
+        # PRICE_CHANGES holds what they cost after it. Checked 2026-11-04 against
+        # https://aistudio.google.com/docs/pricing.
+        "gemini-4-argon" => { input: 2.00, output: 10.00 },
         "gemini-3.8-flash" => { input: 0.75, output: 3.75 },
         "gemini-3.6-flash" => { input: 0.75, output: 3.75 },
+        "gemini-3.5-flash-lite" => { input: 0.30, output: 2.50 },
+        "gemini-3.1-pro-preview" => { input: 2.00, output: 12.00 },
+        "gemini-3.1-flash-lite" => { input: 0.25, output: 1.50 },
+        "gemini-3-flash-preview" => { input: 0.50, output: 3.00 },
         "gemini-2.5-flash" => { input: 0.30, output: 2.50 },
         "gemini-2.5-flash-lite" => { input: 0.10, output: 0.40 },
         "gemini-2.5-pro" => { input: 1.25, output: 10.00 },
@@ -72,14 +120,72 @@ module RAAF
 
         # Cohere
         "command-r-plus" => { input: 2.50, output: 10.00 },
+        "command-r-plus-08-2024" => { input: 2.50, output: 10.00 },
         "command-r" => { input: 0.15, output: 0.60 },
         "command" => { input: 1.00, output: 2.00 },
         "command-light" => { input: 0.30, output: 0.60 },
 
-        # xAI Grok
+        # xAI Grok, checked 2026-11-04 against https://docs.x.ai/docs/models. A prompt
+        # of 200k tokens or more bills at double these rates.
+        "grok-4.7" => { input: 2.00, output: 6.00 },
+        "grok-4.6" => { input: 2.00, output: 6.00 },
+        "grok-4.5" => { input: 2.00, output: 6.00 },
+        "grok-4.3" => { input: 1.25, output: 2.50 },
+        "grok-4.20-0309-reasoning" => { input: 1.25, output: 2.50 },
+        "grok-4.20-0309-non-reasoning" => { input: 1.25, output: 2.50 },
+        "grok-4.20-multi-agent-0309" => { input: 1.25, output: 2.50 },
+        "grok-build-0.1" => { input: 1.00, output: 2.00 },
         "grok-beta" => { input: 5.00, output: 15.00 },
 
-        # Moonshot
+        # DeepSeek, checked 2026-11-04 against
+        # https://api-docs.deepseek.com/quick_start/pricing. These are peak rates;
+        # off-peak costs half, so off-peak calls read high.
+        "deepseek-flash" => { input: 0.30, output: 1.20 },
+        "deepseek-v4-flash" => { input: 0.30, output: 1.20 },
+        "deepseek-v4-pro" => { input: 1.32, output: 3.96 },
+
+        # Zhipu GLM, checked 2026-11-04 against https://docs.z.ai/guides/overview/pricing
+        "glm-5.3" => { input: 1.40, output: 4.40 },
+        "glm-5.3-flash" => { input: 0.15, output: 0.50 },
+        "glm-5.3-flashx" => { input: 0.37, output: 1.25 },
+        "glm-5.3-flashx-legal" => { input: 0.37, output: 1.25 },
+        "glm-5.2" => { input: 1.40, output: 4.40 },
+        "glm-5.1" => { input: 1.40, output: 4.40 },
+        "glm-5" => { input: 1.00, output: 3.20 },
+        "glm-4.7" => { input: 0.60, output: 2.20 },
+        "glm-4.7-flash" => { input: 0.00, output: 0.00 },
+        "glm-4.7-flashx" => { input: 0.07, output: 0.40 },
+        "glm-4.6" => { input: 0.60, output: 2.20 },
+        "glm-4.5" => { input: 0.60, output: 2.20 },
+        "glm-4.5-x" => { input: 2.20, output: 8.90 },
+        "glm-4.5-air" => { input: 0.20, output: 1.10 },
+        "glm-4.5-airx" => { input: 1.10, output: 4.50 },
+        "glm-4.5-flash" => { input: 0.00, output: 0.00 },
+
+        # Alibaba Qwen, international deployment, checked 2026-11-04 against
+        # https://www.alibabacloud.com/help/en/model-studio/model-pricing. These are
+        # the lowest prompt-size tier at list price, so long prompts read low.
+        "qwen3.8-max" => { input: 2.00, output: 6.00 },
+        "qwen3.8-flash" => { input: 0.15, output: 0.47 },
+        "qwen3.7-max" => { input: 2.50, output: 7.50 },
+        "qwen3.7-plus" => { input: 0.40, output: 1.60 },
+        "qwen3.7-flash" => { input: 0.03, output: 0.13 },
+        "qwen3.6-plus" => { input: 0.50, output: 3.00 },
+        "qwen3.6-flash" => { input: 0.25, output: 1.50 },
+        "qwen3.5-plus" => { input: 0.40, output: 2.40 },
+        "qwen3.5-flash" => { input: 0.10, output: 0.40 },
+        "qwen3-coder-flash" => { input: 0.30, output: 1.50 },
+        "qwen-max" => { input: 1.60, output: 6.40 },
+        "qwen-plus" => { input: 0.40, output: 1.20 },
+        "qwen-flash" => { input: 0.05, output: 0.40 },
+
+        # Moonshot, checked 2026-11-04 against the model pages on https://www.kimi.ai/resources
+        "kimi-k3.1-pro" => { input: 2.00, output: 10.00 },
+        "kimi-k3.1-pro-highspeed" => { input: 4.00, output: 20.00 },
+        "kimi-k3" => { input: 3.00, output: 15.00 },
+        "kimi-k2.7-code" => { input: 0.95, output: 4.00 },
+        "kimi-k2.7-code-highspeed" => { input: 1.90, output: 8.00 },
+        "kimi-k2.6" => { input: 0.95, output: 4.00 },
         "moonshot-v1-8k" => { input: 0.12, output: 0.12 },
         "moonshot-v1-32k" => { input: 0.24, output: 0.24 },
         "moonshot-v1-128k" => { input: 0.60, output: 0.60 }
@@ -91,6 +197,7 @@ module RAAF
       # under-reports every call by half without anything failing.
       GEMINI_3_FLASH_PRICE_CHANGE = { from: Date.new(2027, 1, 1), input: 1.50, output: 7.50 }.freeze
       PRICE_CHANGES = {
+        "gemini-4-argon" => { from: Date.new(2026, 12, 1), input: 4.00, output: 20.00 }.freeze,
         "gemini-3.8-flash" => GEMINI_3_FLASH_PRICE_CHANGE,
         "gemini-3.6-flash" => GEMINI_3_FLASH_PRICE_CHANGE
       }.freeze

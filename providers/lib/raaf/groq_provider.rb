@@ -45,9 +45,15 @@ module RAAF
       # Groq API base URL
       API_BASE = "https://api.groq.com/openai/v1"
 
-      # Groq's available models as of 2024
-      # Includes various Llama 3 models, Mixtral, and Gemma variants
+      # Groq's available models. The first six were current on 2026-11-04; Groq's
+      # docs no longer list the older ones below them.
       SUPPORTED_MODELS = %w[
+        openai/gpt-oss-120b
+        openai/gpt-oss-20b
+        openai/gpt-oss-safeguard-20b
+        qwen/qwen3.8-27b
+        minimaxai/minimax-m2.7
+        meta-models/muse-spark-open
         llama-3.3-70b-versatile
         llama-3.1-405b-reasoning
         llama-3.1-70b-versatile

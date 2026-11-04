@@ -48,9 +48,11 @@ module RAAF
       DEFAULT_API_BASE = "https://api.anthropic.com"
 
       # List of supported Claude models
-      # Includes latest Claude 3.5 and Claude 3 models
       SUPPORTED_MODELS = %w[
-        claude-fable-5
+        claude-fable-5-1 claude-fable-5
+        claude-opus-5-5 claude-opus-5
+        claude-sonnet-5-5
+        claude-haiku-5-5
         claude-opus-4-8 claude-opus-4-7 claude-opus-4-6 claude-opus-4-5
         claude-opus-4-1 claude-opus-4-0
         claude-sonnet-5 claude-sonnet-4-6 claude-sonnet-4-5 claude-sonnet-4-0

@@ -48,9 +48,13 @@ module RAAF
       # Cohere API v2 base URL
       API_BASE = "https://api.cohere.com/v2"
 
-      # Supported Command R model variants
-      # Includes both standard and plus versions with different capabilities
+      # Supported Command model variants
       SUPPORTED_MODELS = %w[
+        command-a-plus-05-2026
+        command-a-03-2025
+        command-a-reasoning-08-2025
+        command-a-vision-07-2025
+        command-a-translate-08-2025
         command-r-plus-08-2024
         command-r-plus
         command-r-08-2024
