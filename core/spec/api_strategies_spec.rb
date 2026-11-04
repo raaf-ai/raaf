@@ -31,6 +31,14 @@ RSpec.describe "RAAF API Strategies" do
         allow(config).to receive(:to_model_params).and_return({ max_tokens: 1000, temperature: 0.7 })
       end
 
+      it "passes seed and thinking level from real model settings to the provider" do
+        settings_agent = create_test_agent(name: "TestAgent", model_settings: { seed: 1430, thinking_level: :low })
+
+        params = strategy.send(:build_base_model_params, settings_agent)
+
+        expect(params).to include(seed: 1430, thinking_level: :low)
+      end
+
       it "starts with config model parameters" do
         params = strategy.send(:build_base_model_params, agent)
         expect(params).to include(max_tokens: 1000, temperature: 0.7)

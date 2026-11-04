@@ -214,6 +214,23 @@ agent = RAAF::DSL::AgentBuilder.build do
 end
 ```
 
+## Seed and Thinking Level
+
+`seed` and `thinking_level` reach the provider through the agent's model settings:
+
+```ruby
+class RepeatableScorer < RAAF::DSL::Agent
+  agent_name "RepeatableScorer"
+  model "gemini-3.8-flash"
+  seed 1430
+  thinking_level :low  # "low", "medium" or "high"; Gemini rejects "minimal"
+
+  static_instructions "Score the input"
+end
+```
+
+`thinking_level` is for Gemini 3 models. Without it they run on Google's default.
+
 ## Reasoning Effort Configuration (NEW)
 
 **Control reasoning token costs for GPT-5 and reasoning-capable models** with the new `reasoning_effort` DSL method:

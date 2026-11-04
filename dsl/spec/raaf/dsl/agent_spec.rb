@@ -770,6 +770,43 @@ RSpec.describe RAAF::DSL::Agent do
     end
   end
 
+  describe "Seed and thinking level configuration" do
+    class SeededThinkingAgent < described_class
+      agent_name "SeededThinkingAgent"
+      model "gemini-3.8-flash"
+      seed 1430
+      thinking_level :low
+
+      static_instructions "Repeatable scoring agent"
+    end
+
+    class SeededReasoningAgent < described_class
+      agent_name "SeededReasoningAgent"
+      model "gpt-5"
+      seed 0
+      reasoning_effort :high
+
+      static_instructions "Seeded reasoning agent"
+    end
+
+    it "reads back what was declared" do
+      expect(SeededThinkingAgent.seed).to eq(1430)
+      expect(SeededThinkingAgent.thinking_level).to eq("low")
+    end
+
+    it "hands both to the core agent's model settings" do
+      core_agent = SeededThinkingAgent.new.send(:create_openai_agent_instance)
+
+      expect(core_agent.model_settings.to_h).to include(seed: 1430, thinking_level: "low")
+    end
+
+    it "keeps reasoning effort beside a seed, and a seed of zero" do
+      core_agent = SeededReasoningAgent.new.send(:create_openai_agent_instance)
+
+      expect(core_agent.model_settings.to_h).to include(seed: 0, reasoning: { reasoning_effort: "high" })
+    end
+  end
+
   describe "Reasoning Effort Configuration" do
     class MinimalReasoningAgent < described_class
       agent_name "MinimalReasoningAgent"

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require_relative "pricing_data_manager"
 
 module RAAF
@@ -44,6 +45,10 @@ module RAAF
         # Gemini 2.5 Pro is tiered on prompt size (1.25/10.00 up to 200k input
         # tokens, 2.50/15.00 above it); a flat table cannot express that, so the
         # common tier is used and long-prompt Pro calls read low.
+        # Gemini 3.6 and 3.8 Flash carry their launch price here; PRICE_CHANGES
+        # holds what they cost from 2027-01-01.
+        "gemini-3.8-flash" => { input: 0.75, output: 3.75 },
+        "gemini-3.6-flash" => { input: 0.75, output: 3.75 },
         "gemini-2.5-flash" => { input: 0.30, output: 2.50 },
         "gemini-2.5-flash-lite" => { input: 0.10, output: 0.40 },
         "gemini-2.5-pro" => { input: 1.25, output: 10.00 },
@@ -80,10 +85,22 @@ module RAAF
         "moonshot-v1-128k" => { input: 0.60, output: 0.60 }
       }.freeze
 
+      # List prices that change on a known date, by model. The new price applies
+      # from the +from+ day (UTC) onward; before it, the model's PRICING entry does.
+      # Dated rather than edited by hand in January, because a forgotten edit
+      # under-reports every call by half without anything failing.
+      GEMINI_3_FLASH_PRICE_CHANGE = { from: Date.new(2027, 1, 1), input: 1.50, output: 7.50 }.freeze
+      PRICE_CHANGES = {
+        "gemini-3.8-flash" => GEMINI_3_FLASH_PRICE_CHANGE,
+        "gemini-3.6-flash" => GEMINI_3_FLASH_PRICE_CHANGE
+      }.freeze
+
       # Calculate cost for a single usage record
       #
       # @param usage [Hash] Normalized usage hash with token counts
       # @param model [String] Model identifier for pricing lookup
+      # @param at [Time, Date] When the usage happened, for a model whose price
+      #   changes on a known date. Pass it when costing past usage.
       # @return [Hash, nil] Cost breakdown or nil if pricing unavailable
       #
       # @example
@@ -96,8 +113,8 @@ module RAAF
       #     currency: "USD",
       #     pricing_date: "2025-01"
       #   }
-      def self.calculate_cost(usage, model:)
-        pricing = PRICING[model]
+      def self.calculate_cost(usage, model:, at: Time.now)
+        pricing = scheduled_pricing(model, at: at) || PRICING[model]
         return nil unless pricing
 
         input_tokens = usage[:input_tokens] || 0
@@ -169,7 +186,11 @@ module RAAF
       # Attempts to retrieve pricing from dynamic source (Helicone API via PricingDataManager)
       # first, then falls back to hardcoded PRICING constant if unavailable.
       #
+      # A model in PRICE_CHANGES skips Helicone: one flat price per model cannot
+      # say what a call cost on either side of the change.
+      #
       # @param model [String] Model identifier
+      # @param at [Time, Date] When the usage happened
       # @return [Hash, nil] Pricing hash or nil if unavailable
       #
       # @example Dynamic pricing (from Helicone)
@@ -179,7 +200,10 @@ module RAAF
       # @example Fallback to hardcoded pricing
       #   get_pricing("gpt-4o") # If Helicone data is stale/unavailable
       #   # => { input: 2.50, output: 10.00 }
-      def self.get_pricing(model)
+      def self.get_pricing(model, at: Time.now)
+        scheduled = scheduled_pricing(model, at: at)
+        return scheduled if scheduled
+
         dynamic_pricing = dynamic_pricing_for(model)
 
         if dynamic_pricing
@@ -196,6 +220,19 @@ module RAAF
         # Model not found in either source
         RAAF.logger.warn "No pricing available for model: #{model}"
         nil
+      end
+
+      # Pricing on a given day for a model in PRICE_CHANGES.
+      #
+      # @param model [String] Model identifier
+      # @param at [Time, Date] A Time counts on its UTC day, a Date as that day
+      # @return [Hash, nil] Pricing hash, or nil for a model with no price change
+      def self.scheduled_pricing(model, at: Time.now)
+        change = PRICE_CHANGES[model]
+        return nil unless change
+
+        day = at.respond_to?(:getutc) ? at.getutc.to_date : at.to_date
+        day >= change[:from] ? change.slice(:input, :output) : PRICING[model]
       end
 
       # Dynamic pricing from Helicone, or nil if that route cannot answer.

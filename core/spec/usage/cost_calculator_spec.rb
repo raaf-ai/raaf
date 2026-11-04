@@ -59,6 +59,53 @@ RSpec.describe RAAF::Usage::CostCalculator do
       end
     end
 
+    context "with a model whose list price changes on a known date" do
+      let(:usage) { { input_tokens: 1_000_000, output_tokens: 1_000_000 } }
+
+      it "charges the launch price through 2026-12-31" do
+        result = described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: Time.utc(2026, 12, 31, 23, 59, 59))
+
+        expect(result[:input_cost]).to eq(0.75)
+        expect(result[:output_cost]).to eq(3.75)
+      end
+
+      it "charges the regular price from 2027-01-01" do
+        result = described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: Time.utc(2027, 1, 1))
+
+        expect(result[:input_cost]).to eq(1.50)
+        expect(result[:output_cost]).to eq(7.50)
+      end
+
+      it "reads a Date as that calendar day, whatever the local time zone" do
+        result = described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: Date.new(2027, 1, 1))
+
+        expect(result[:total_cost]).to eq(9.0)
+      end
+
+      it "compares a time with an offset on its UTC day" do
+        just_before = Time.new(2027, 1, 1, 0, 30, 0, "+01:00")
+
+        expect(described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: just_before)[:total_cost]).to eq(4.5)
+      end
+
+      it "uses today when no date is given" do
+        allow(Time).to receive(:now).and_return(Time.utc(2027, 2, 1))
+
+        expect(described_class.calculate_cost(usage, model: "gemini-3.8-flash")[:total_cost]).to eq(9.0)
+      end
+
+      it "gives gemini-3.6-flash the same prices" do
+        expect(described_class.calculate_cost(usage, model: "gemini-3.6-flash", at: Date.new(2026, 12, 1))[:total_cost]).to eq(4.5)
+        expect(described_class.calculate_cost(usage, model: "gemini-3.6-flash", at: Date.new(2027, 1, 1))[:total_cost]).to eq(9.0)
+      end
+
+      it "leaves a model without a price change alone" do
+        result = described_class.calculate_cost(usage, model: "gemini-2.5-flash", at: Date.new(2027, 1, 1))
+
+        expect(result[:total_cost]).to eq(2.8)
+      end
+    end
+
     context "with gemini-2.5-flash-lite model" do
       let(:usage) { { input_tokens: 5000, output_tokens: 2500 } }
 
@@ -424,6 +471,20 @@ RSpec.describe RAAF::Usage::CostCalculator do
       expect(described_class::PRICING).to have_key("perplexity")
       expect(described_class::PRICING).to have_key("sonar")
       expect(described_class::PRICING).to have_key("sonar-pro")
+    end
+  end
+
+  describe ".get_pricing for a model whose list price changes on a known date" do
+    it "follows the date" do
+      expect(described_class.get_pricing("gemini-3.8-flash", at: Date.new(2026, 12, 31))).to include(input: 0.75, output: 3.75)
+      expect(described_class.get_pricing("gemini-3.8-flash", at: Date.new(2027, 1, 1))).to include(input: 1.50, output: 7.50)
+    end
+
+    it "does not let a flat Helicone price overrule the dated one" do
+      allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).with("gemini-3.8-flash")
+                                                                              .and_return({ input: 0.75, output: 3.75 })
+
+      expect(described_class.get_pricing("gemini-3.8-flash", at: Date.new(2027, 1, 1))).to include(input: 1.50, output: 7.50)
     end
   end
 end

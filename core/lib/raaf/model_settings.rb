@@ -45,7 +45,7 @@ module RAAF
     attr_accessor :response_format
 
     # Model-specific parameters
-    attr_accessor :top_k, :repetition_penalty, :min_p, :typical_p
+    attr_accessor :top_k, :repetition_penalty, :min_p, :typical_p, :seed, :thinking_level
 
     ##
     # Create new ModelSettings instance
@@ -70,6 +70,8 @@ module RAAF
     # @param extra_args [Hash, nil] additional arguments
     # @param response_format [Hash, nil] response format specification
     # @param top_k [Integer, nil] top-k sampling
+    # @param seed [Integer, nil] sampling seed, for providers that support one
+    # @param thinking_level [String, Symbol, nil] thinking depth on Gemini 3 models
     # @param repetition_penalty [Float, nil] repetition penalty
     # @param min_p [Float, nil] minimum probability threshold
     # @param typical_p [Float, nil] typical probability sampling
@@ -97,6 +99,8 @@ module RAAF
       repetition_penalty: nil,
       min_p: nil,
       typical_p: nil,
+      seed: nil,
+      thinking_level: nil,
       **kwargs
     )
       @temperature = temperature
@@ -122,6 +126,8 @@ module RAAF
       @repetition_penalty = repetition_penalty
       @min_p = min_p
       @typical_p = typical_p
+      @seed = seed
+      @thinking_level = thinking_level
 
       # Handle any additional kwargs
       kwargs.each do |key, value|
@@ -175,7 +181,9 @@ module RAAF
         top_k: @top_k,
         repetition_penalty: @repetition_penalty,
         min_p: @min_p,
-        typical_p: @typical_p
+        typical_p: @typical_p,
+        seed: @seed,
+        thinking_level: @thinking_level
       }.compact
 
       # Add extra parameters

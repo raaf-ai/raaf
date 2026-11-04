@@ -53,6 +53,8 @@ class ReplayFormController extends Controller {
       { value: "claude-3-5-haiku-20241022", label: "Claude 3.5 Haiku" }
     ],
     google: [
+      { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+      { value: "gemini-3.6-flash", label: "Gemini 3.6 Flash" },
       { value: "gemini-3-pro-preview", label: "Gemini 3 Pro Preview" },
       { value: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview" },
       { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },

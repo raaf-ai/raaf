@@ -50,6 +50,8 @@ module RAAF
               ["claude-3-5-haiku-20241022", "Claude 3.5 Haiku"]
             ],
             "google" => [
+              ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+              ["gemini-3.6-flash", "Gemini 3.6 Flash"],
               ["gemini-3-pro-preview", "Gemini 3 Pro Preview"],
               ["gemini-3-flash-preview", "Gemini 3 Flash Preview"],
               ["gemini-2.5-pro", "Gemini 2.5 Pro"],

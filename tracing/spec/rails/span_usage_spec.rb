@@ -150,6 +150,33 @@ RSpec.describe RAAF::Tracing::SpanUsage do
   end
 
   describe ".cost" do
+    context "with a model whose list price changes on a known date" do
+      let(:usage) { { input: 1_000_000, output: 1_000_000, total: nil, model: "gemini-3.8-flash" } }
+
+      it "prices at the given date" do
+        expect(described_class.cost(usage, Date.new(2026, 12, 31))).to eq(4.5)
+        expect(described_class.cost(usage, Date.new(2027, 1, 1))).to eq(9.0)
+      end
+
+      it "does not keep the old price in the pricing cache across the change" do
+        allow(Time).to receive(:now).and_return(Time.utc(2026, 12, 31))
+        expect(described_class.cost(usage)).to eq(4.5)
+
+        allow(Time).to receive(:now).and_return(Time.utc(2027, 1, 1))
+        expect(described_class.cost(usage)).to eq(9.0)
+      end
+
+      it "prices a span on the day it ran" do
+        timed_span = Struct.new(:span_attributes, :input_tokens, :output_tokens, :total_tokens, :agent_model,
+                                :start_time)
+        span = timed_span.new({}, 1_000_000, 1_000_000, nil, "gemini-3.8-flash", Time.utc(2026, 12, 15))
+
+        allow(Time).to receive(:now).and_return(Time.utc(2027, 2, 1))
+
+        expect(described_class.cost_for_span(span)).to eq(4.5)
+      end
+    end
+
     it "prices input and output at the model's per-million rates" do
       # gemini-2.5-flash: $0.30 in, $2.50 out per 1M tokens.
       cost = described_class.cost(input: 1_000_000, output: 1_000_000, total: nil,

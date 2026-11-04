@@ -263,6 +263,31 @@ module RAAF
           end
         end
 
+        # Set or get the sampling seed, for providers that support one
+        #
+        # @param value [Integer, nil] Seed value
+        # @return [Integer, nil] Current seed when called without parameters
+        def seed(value = nil)
+          if value
+            _context_config[:seed] = value
+          else
+            _context_config[:seed]
+          end
+        end
+
+        # Set or get the thinking depth on Gemini 3 models. Without one, the model
+        # runs on Google's default. Gemini rejects "minimal".
+        #
+        # @param level [String, Symbol, nil] "low", "medium" or "high"
+        # @return [String, nil] Current level when called without parameters
+        def thinking_level(level = nil)
+          if level
+            _context_config[:thinking_level] = level.to_s
+          else
+            _context_config[:thinking_level]
+          end
+        end
+
         def description(desc = nil)
           if desc
             _context_config[:description] = desc
@@ -3651,12 +3676,14 @@ module RAAF
           validation_mode: validation_mode
         }
 
-        # Add model_settings with reasoning_effort if configured
-        if (effort = self.class._context_config[:reasoning_effort])
-          agent_config[:model_settings] = RAAF::ModelSettings.new(
-            reasoning: { reasoning_effort: effort }
-          )
-        end
+        # Add model_settings if any of these are configured
+        effort = self.class._context_config[:reasoning_effort]
+        model_settings = {
+          reasoning: effort && { reasoning_effort: effort },
+          seed: self.class._context_config[:seed],
+          thinking_level: self.class._context_config[:thinking_level]
+        }.compact
+        agent_config[:model_settings] = RAAF::ModelSettings.new(**model_settings) if model_settings.any?
 
         # Add response format if structured output is requested
         if (format = response_format)

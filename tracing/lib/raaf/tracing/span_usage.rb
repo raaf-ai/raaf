@@ -194,28 +194,34 @@ module RAAF
         # @param span [#input_tokens, #span_attributes] Span or span record
         # @return [Float, nil] Cost, or nil with no usage or no pricing for the model
         def cost_for_span(span)
-          cost(for_span(span))
+          ran_at = span.start_time if span.respond_to?(:start_time)
+          cost(for_span(span), ran_at || Time.now)
         end
 
         # Cost in USD of a usage hash.
         #
         # @param usage [Hash] Result of {for_span} or {from_attributes}
+        # @param at [Time, Date] When the usage happened, for a model whose price
+        #   changes on a known date. Positional, because callers pass the usage as
+        #   bare keywords and a keyword here would stop those reaching +usage+.
         # @return [Float, nil] Cost, or nil with no usage or no pricing for the model
-        def cost(usage)
-          cost_breakdown(usage)&.fetch(:total_cost)
+        def cost(usage, at = Time.now)
+          cost_breakdown(usage, at)&.fetch(:total_cost)
         end
 
         # Cost in USD of a usage hash, split into its input and output halves.
         #
         # @param usage [Hash] Result of {for_span} or {from_attributes}
+        # @param at [Time, Date] When the usage happened, for a model whose price
+        #   changes on a known date
         # @return [Hash, nil] +{ input_cost:, output_cost:, total_cost: }+, or
         #   nil with no usage or no pricing for the model
-        def cost_breakdown(usage)
+        def cost_breakdown(usage, at = Time.now)
           model = usage[:model]
           return nil unless model
           return nil unless total_tokens(usage)
 
-          pricing = pricing_for(model)
+          pricing = pricing_for(model, at: at)
           return nil unless pricing
 
           input_cost = (usage[:input].to_i / 1_000_000.0) * pricing[:input].to_f
@@ -370,8 +376,12 @@ module RAAF
         # Helicone fetch on every call for as long as that fetch keeps failing.
         # Without this cache one dashboard render is one blocking HTTP attempt
         # per span. A nil result is cached too — an unpriced model is the case
-        # that would otherwise retry hardest.
-        def pricing_for(model)
+        # that would otherwise retry hardest. A dated price stays out of the cache,
+        # because it needs no fetch and a long-lived process would keep the old one.
+        def pricing_for(model, at: Time.now)
+          scheduled = RAAF::Usage::CostCalculator.scheduled_pricing(model, at: at)
+          return scheduled if scheduled
+
           @pricing_cache ||= {}
           return @pricing_cache[model] if @pricing_cache.key?(model)
 

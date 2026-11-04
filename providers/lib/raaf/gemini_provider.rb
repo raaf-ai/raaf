@@ -53,6 +53,7 @@ module RAAF
       # Note: Gemini 1.5 and 1.0 models were deprecated April 29, 2025
       # See: https://ai.google.dev/gemini-api/docs/models
       SUPPORTED_MODELS = %w[
+        gemini-3.8-flash
         gemini-3.6-flash
         gemini-3.5-flash-lite
         gemini-3-pro-preview
@@ -578,6 +579,8 @@ module RAAF
         config[:topK] = kwargs[:top_k] if kwargs[:top_k]
         config[:maxOutputTokens] = kwargs[:max_tokens] if kwargs[:max_tokens]
         config[:stopSequences] = kwargs[:stop] if kwargs[:stop]
+        config[:seed] = kwargs[:seed] if kwargs[:seed]
+        config[:thinkingConfig] = { thinkingLevel: kwargs[:thinking_level].to_s } if kwargs[:thinking_level]
 
         # JSON schema support for structured outputs
         # Gemini supports responseMimeType and responseSchema parameters

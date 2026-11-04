@@ -131,7 +131,11 @@ result = runner.run(
 #### Available Models
 
 ```ruby
-# Gemini 2.5 Series (Latest - January 2025)
+# Gemini 3 Flash Series
+# gemini-3.8-flash - Supports the seed and thinking_level settings
+# gemini-3.6-flash
+
+# Gemini 2.5 Series
 # gemini-2.5-pro - State-of-the-art thinking model with advanced reasoning
 # gemini-2.5-flash - Large-scale processing with high performance
 # gemini-2.5-flash-lite - Cost-optimized variant

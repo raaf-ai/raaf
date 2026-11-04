@@ -316,6 +316,56 @@ RSpec.describe RAAF::Models::GeminiProvider do
     end
   end
 
+  describe "generation settings on the wire" do
+    let(:url) { "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent" }
+    let(:reply) do
+      {
+        candidates: [{ content: { parts: [{ text: "Hallo" }], role: "model" }, finishReason: "STOP" }],
+        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1, totalTokenCount: 5 }
+      }.to_json
+    end
+
+    def sent_generation_config(**settings)
+      config = nil
+      stub_request(:post, url).to_return do |request|
+        config = JSON.parse(request.body)["generationConfig"]
+        { status: 200, body: reply }
+      end
+      provider.perform_chat_completion(messages: [{ role: "user", content: "Hoi" }], model: "gemini-3.8-flash", **settings)
+      config
+    end
+
+    it "accepts gemini-3.8-flash" do
+      stub_request(:post, url).to_return(status: 200, body: reply)
+
+      result = provider.perform_chat_completion(messages: [{ role: "user", content: "Hoi" }], model: "gemini-3.8-flash")
+
+      expect(result.dig("choices", 0, "message", "content")).to eq("Hallo")
+    end
+
+    it "sends the seed" do
+      expect(sent_generation_config(seed: 1430)).to include("seed" => 1430)
+    end
+
+    it "sends a seed of zero" do
+      expect(sent_generation_config(seed: 0)).to include("seed" => 0)
+    end
+
+    it "sends the thinking level under thinkingConfig" do
+      expect(sent_generation_config(thinking_level: :low)).to include("thinkingConfig" => { "thinkingLevel" => "low" })
+    end
+
+    it "sends no thinking setting unless asked, so the model runs on Google's default" do
+      expect(sent_generation_config(temperature: 0.5).keys).to eq(["temperature"])
+    end
+
+    it "keeps the seed and thinking level when a grounding tool drops the response format" do
+      config = sent_generation_config(seed: 1430, thinking_level: "low", tools: [{ type: "google_search" }])
+
+      expect(config).to include("seed" => 1430, "thinkingConfig" => { "thinkingLevel" => "low" })
+    end
+  end
+
   describe "response conversion" do
     describe "#convert_gemini_to_openai_format" do
       it "converts Gemini response to OpenAI format" do
