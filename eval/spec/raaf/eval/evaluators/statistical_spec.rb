@@ -122,6 +122,21 @@ RSpec.describe "Statistical Evaluators" do
       end
     end
 
+    context "with an empty list" do
+      let(:result) { { data: [] } }
+
+      it "reports an error by default" do
+        expect(evaluator.evaluate(field_context)[:error]).to be true
+      end
+
+      it "reports nothing to compare under allow_empty" do
+        result = evaluator.evaluate(field_context, allow_empty: true)
+
+        expect(result).to include(label: "good", score: 1.0)
+        expect(result).not_to have_key(:error)
+      end
+    end
+
     context "with invalid input" do
       let(:result) { { data: "not an array" } }
 

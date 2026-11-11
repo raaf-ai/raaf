@@ -216,8 +216,16 @@ module RAAF
           # both moved by the same single point. A spread within the tolerance
           # scores 1.0, falling linearly to 0.0 at three times the tolerance.
           #
-          # @param options [Hash] Options including :std_dev (max CV, default 0.1)
-          #   and :tolerance (allowed spread; replaces the CV when given)
+          # +allow_empty:+ is for a field that is legitimately an empty list, such
+          # as the people an agent found when it found nobody. Every run then
+          # yields nothing, the replay collects nothing, and the value arriving
+          # here is the span's own empty list. Without the option that reads as
+          # a crash; with it, as nothing to compare. A completeness check on the
+          # same field is what grades the empty answer itself.
+          #
+          # @param options [Hash] Options including :std_dev (max CV, default 0.1),
+          #   :tolerance (allowed spread; replaces the CV when given) and
+          #   :allow_empty (an empty list is nothing to compare, not an error)
           # @return [Hash] Evaluation result
           def evaluate(field_context, **options)
             max_std_dev = options[:std_dev] || 0.1
@@ -226,6 +234,15 @@ module RAAF
 
             # Expect value to be an array of results from multiple runs
             values = field_context.value
+
+            if options[:allow_empty] && values.respond_to?(:empty?) && values.empty?
+              return {
+                label: "good",
+                score: 1.0,
+                details: { runs_compared: 0, threshold_good: good_threshold, threshold_average: average_threshold },
+                message: "[GOOD] Nothing to compare: the field is empty, which this check permits"
+              }
+            end
 
             # Not a verdict about the agent. Reaching here means the check was
             # handed one run's value where it needs several, so it never saw the
