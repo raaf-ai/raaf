@@ -118,6 +118,34 @@ RSpec.describe RAAF::Tracing::SpanCollectors::AgentCollector do
       expect(attributes[workflow_name_key]).to be_nil
     end
 
+    # A ModelSettings object used to be handed to JSON.generate as it was,
+    # which wrote "#<RAAF::ModelSettings:0x...>" into the span.
+    it "records a ModelSettings object as the settings it holds" do
+      settings = double("ModelSettings",
+                        to_h: { seed: 1430, thinking_level: :low, response_format: { type: "json_schema" } })
+      allow(agent).to receive(:respond_to?).with(:model_settings).and_return(true)
+      allow(agent).to receive(:model_settings).and_return(settings)
+
+      attributes = collector.collect_attributes(agent)
+      key = attributes.keys.find { |k| k.end_with?(".model_settings_json") }
+      expect(JSON.parse(attributes[key])).to eq("seed" => 1430, "thinking_level" => "low")
+    end
+
+    it "records a settings hash unchanged" do
+      allow(agent).to receive(:respond_to?).with(:model_settings).and_return(true)
+      allow(agent).to receive(:model_settings).and_return({ temperature: 0.2 })
+
+      attributes = collector.collect_attributes(agent)
+      key = attributes.keys.find { |k| k.end_with?(".model_settings_json") }
+      expect(JSON.parse(attributes[key])).to eq("temperature" => 0.2)
+    end
+
+    it "records an empty object when the agent has no settings" do
+      attributes = collector.collect_attributes(agent)
+      key = attributes.keys.find { |k| k.end_with?(".model_settings_json") }
+      expect(attributes[key]).to eq("{}")
+    end
+
     it "collects DSL metadata when available" do
       trace_metadata = { version: "1.0", mode: "test" }
       allow(agent).to receive(:respond_to?).with(:trace_metadata).and_return(true)

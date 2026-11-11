@@ -231,11 +231,13 @@ module RAAF
       def extract_model_settings
         settings = {}
 
-        # Try to get from model_settings_json first (most complete)
+        # Try to get from model_settings_json first (most complete). Spans
+        # recorded before the collector wrote a hash hold the inspect string of
+        # a ModelSettings object, which parses as a JSON string, not a hash.
         if @attrs["agent.model_settings_json"].present?
           begin
             parsed = JSON.parse(@attrs["agent.model_settings_json"])
-            settings = parsed.transform_keys(&:to_sym)
+            settings = parsed.transform_keys(&:to_sym) if parsed.is_a?(Hash)
           rescue JSON::ParserError
             # Fall through to individual attributes
           end
@@ -389,6 +391,10 @@ module RAAF
         params[:temperature] = settings[:temperature] if settings[:temperature]
         params[:max_tokens] = settings[:max_tokens] if settings[:max_tokens]
         params[:top_p] = settings[:top_p] if settings[:top_p]
+        # A replay that drops these answers a different question: the agent ran
+        # with a fixed seed and a thinking level, the rerun would run without.
+        params[:seed] = settings[:seed] if settings[:seed]
+        params[:thinking_level] = settings[:thinking_level] if settings[:thinking_level]
 
         # Add response format if present
         params[:response_format] = response_format if response_format.present?

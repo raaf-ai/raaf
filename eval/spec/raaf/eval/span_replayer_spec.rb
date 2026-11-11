@@ -163,5 +163,53 @@ RSpec.describe RAAF::Eval::SpanReplayer do
         expect(settings).to include(temperature: 0.0, top_p: 0.5)
       end
     end
+
+    # The collector used to write the inspect string of a ModelSettings
+    # object. It parses as a JSON string, and calling transform_keys on it
+    # failed every replay of an agent that sets a seed or a thinking level.
+    context "when model_settings_json holds the inspect string of a settings object" do
+      let(:attributes) do
+        {
+          "agent.model" => "gemini-3.8-flash",
+          "agent.model_settings_json" => JSON.generate("#<RAAF::ModelSettings:0x00007f58c97fba60>"),
+          "agent.temperature" => 0
+        }
+      end
+
+      it "falls back to the recorded numbers instead of raising" do
+        expect(settings).to eq(temperature: 0.0)
+      end
+    end
+  end
+
+  describe "request parameters" do
+    subject(:params) do
+      replayer.send(:build_request_params,
+                    messages: [{ role: "user", content: "Score the prospect" }],
+                    model: "gemini-3.8-flash",
+                    settings: replayer.send(:extract_model_settings),
+                    response_format: nil)
+    end
+
+    context "when the agent ran with a seed and a thinking level" do
+      let(:attributes) do
+        {
+          "agent.model" => "gemini-3.8-flash",
+          "agent.model_settings_json" => JSON.generate(seed: 1430, thinking_level: "low")
+        }
+      end
+
+      it "replays with both, so the rerun asks the same question" do
+        expect(params).to include(seed: 1430, thinking_level: "low")
+      end
+    end
+
+    context "when the agent ran without them" do
+      let(:attributes) { { "agent.model" => "gemini-3.8-flash", "agent.model_settings_json" => "{}" } }
+
+      it "sends neither" do
+        expect(params.keys).to contain_exactly(:messages, :model)
+      end
+    end
   end
 end

@@ -143,9 +143,16 @@ module RAAF
           end
         }
 
+        # A ModelSettings object has no JSON form of its own: generating it wrote
+        # its inspect string ("#<RAAF::ModelSettings:0x...>"), which hid the
+        # settings from the trace and broke every replay of the span. The
+        # response format is left out, it has an attribute of its own.
         span model_settings_json: lambda { |comp|
-          if comp.respond_to?(:model_settings) && comp.model_settings
-            JSON.generate(comp.model_settings)
+          settings = comp.model_settings if comp.respond_to?(:model_settings)
+          settings = settings.to_h if settings.respond_to?(:to_h)
+
+          if settings.is_a?(Hash)
+            JSON.generate(settings.reject { |key, _| key.to_s == "response_format" })
           else
             "{}"
           end
