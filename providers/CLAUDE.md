@@ -1666,6 +1666,7 @@ They are **gateways**, so:
 | OVHcloud | `OVHProvider` | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | `OVHCLOUD_API_KEY` | Gravelines 🇫🇷 (EU-only) | Qwen, DeepSeek(-R1), Llama, Mistral |
 | Nebius | `NebiusProvider` | `https://api.tokenfactory.nebius.com/v1` | `NEBIUS_API_KEY` | EU **via dedicated endpoints** | DeepSeek, Qwen, **GLM**, **Kimi K2** |
 | Hetzner | `HetznerProvider` | `https://inference.hetzner.com/v1` | `HETZNER_INFERENCE_TOKEN` | Europe (EU-only) | **GLM 5.3**, **GLM 5.3 Flash**, Kolibri 1 |
+| Mistral | `MistralProvider` | `https://api.eu.mistral.ai/v1` | `MISTRAL_API_KEY` | EU and EFTA (the EU endpoint, 10% dearer) | its own models, **GLM 5.3**, **GLM 5.3 Flash**, DeepSeek |
 
 ```ruby
 # Route a PII agent to EU-resident inference
@@ -1696,6 +1697,21 @@ Model-id examples per host:
 > not weaker (`medium` → `high`). Limits: 100 requests a minute per model and
 > token, 300 seconds per request (the provider's timeout), and a monthly spending
 > cap per token that answers 429 once reached.
+
+> **Mistral:** the default is the EU endpoint; `region: :global` or `:us` picks
+> another, and a regional endpoint serves only the models hosted there. Model ids
+> are Mistral's own (`zai-glm-5-3-flash`, `zai-glm-5-3`). The provider hides two
+> differences from OpenAI: the seed goes out as `random_seed`, and an answer that
+> comes back as a list of parts (reasoning, then text) is flattened to its text.
+> GLM gets `reasoning_effort` on every request, as on Hetzner.
+
+### Reasoning effort on OpenAI-compatible hosts
+
+A subclass that sets `MODEL_EFFORTS` (a pattern on the model id → the levels that
+model has) sends `reasoning_effort` for every matching model: the agent's
+`reasoning_effort`, else its `thinking_level`, else `low`, moved to the nearest
+level the model has that is not weaker. `ALWAYS_SEND_REASONING_EFFORT = true`
+sends it for every model. `SEED_PARAM` renames the seed field.
 
 ### Choosing a target for ProspectsRadar agents
 

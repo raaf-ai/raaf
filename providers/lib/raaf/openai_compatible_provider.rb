@@ -23,9 +23,15 @@ module RAAF
     # - +PROVIDER_DISPLAY_NAME+ [String] human-readable provider name
     # - +USAGE_PROVIDER_KEY+ [String] key passed to the usage normalizer
     #
-    # Subclasses MAY define +DEFAULT_TIMEOUT+ [Integer], the seconds to wait for
-    # an answer, and MAY override +extra_request_params+ to add fields the
-    # vendor reads beside the OpenAI ones.
+    # Subclasses MAY define:
+    # - +DEFAULT_TIMEOUT+ [Integer] seconds to wait for an answer
+    # - +SEED_PARAM+ [Symbol] the request field the vendor reads the seed from
+    # - +MODEL_EFFORTS+ [Hash{Regexp=>Array<String>}] the reasoning levels a
+    #   model family accepts; a model that matches gets +reasoning_effort+
+    #   on every request, translated to a level it has
+    # - +ALWAYS_SEND_REASONING_EFFORT+ [Boolean] send it for every model
+    # and MAY override +extra_request_params+ to add fields the vendor reads
+    # beside the OpenAI ones.
     #
     # @example Defining a new OpenAI-compatible provider
     #   class MyProvider < OpenAICompatibleProvider
@@ -44,20 +50,40 @@ module RAAF
       # Seconds to wait for the connection.
       OPEN_TIMEOUT = 20
 
+      # The request field that carries the seed.
+      SEED_PARAM = :seed
+
+      # Every reasoning level a caller may name, weakest first. `minimal`,
+      # `medium` and `xhigh` come from OpenAI and Gemini, `max` from GLM; no
+      # model has all of them.
+      EFFORT_ORDER = %w[none minimal low medium high xhigh max].freeze
+
+      # The levels a model family accepts, by a pattern on the model id. Empty
+      # here: a vendor that serves reasoning models fills it in.
+      MODEL_EFFORTS = {}.freeze
+
+      # Whether a model outside MODEL_EFFORTS also gets `reasoning_effort`.
+      ALWAYS_SEND_REASONING_EFFORT = false
+
+      # The effort sent when the caller names none.
+      DEFAULT_REASONING_EFFORT = "low"
+
       ##
       # Initialize a new OpenAI-compatible provider
       #
       # @param api_key [String, nil] API key (defaults to the subclass API_KEY_ENV var)
       # @param api_base [String, nil] API base URL (defaults to the subclass API_BASE)
       # @param timeout [Integer, nil] Seconds to wait for an answer (defaults to the subclass DEFAULT_TIMEOUT)
+      # @param reasoning_effort [String, Symbol, nil] The effort for a call that names none
       # @param options [Hash] Additional options for the provider
       # @raise [AuthenticationError] if API key is not provided
       #
-      def initialize(api_key: nil, api_base: nil, timeout: nil, **options)
+      def initialize(api_key: nil, api_base: nil, timeout: nil, reasoning_effort: nil, **options)
         super(api_key: api_key, api_base: api_base, **options)
         @api_key ||= ENV.fetch(self.class::API_KEY_ENV, nil)
         @api_base ||= api_base || self.class::API_BASE
         @timeout = timeout || self.class::DEFAULT_TIMEOUT
+        @default_reasoning_effort = (reasoning_effort || self.class::DEFAULT_REASONING_EFFORT).to_s
 
         raise AuthenticationError, "#{provider_name} API key is required" unless @api_key
       end
@@ -99,7 +125,7 @@ module RAAF
         # An agent that fixes its seed asks for a repeatable answer; dropping
         # it here made the same agent repeatable on one provider and not on
         # the next.
-        body[:seed] = kwargs[:seed] if kwargs[:seed]
+        body[self.class::SEED_PARAM] = kwargs[:seed] if kwargs[:seed]
         body.merge!(extra_request_params(model, kwargs))
 
         if stream
@@ -148,18 +174,88 @@ module RAAF
         self.class::PROVIDER_DISPLAY_NAME
       end
 
+      ##
+      # The effort this provider sends for a model, given what the caller asked.
+      #
+      # A level the model has is sent as it is. Any other becomes the nearest
+      # level the model has that is not weaker, and the strongest one when
+      # there is none: `medium` on a model with low/high/max is `high`,
+      # `minimal` is `low`. A model MODEL_EFFORTS does not know gets the
+      # caller's level unchanged.
+      #
+      # @param model [String] Model id
+      # @param requested [String, Symbol, nil] Level the caller asked for
+      # @return [String]
+      #
+      def reasoning_effort_for(model, requested)
+        wanted = requested.to_s.downcase
+        wanted = @default_reasoning_effort unless EFFORT_ORDER.include?(wanted)
+
+        supported = efforts_of(model)
+        return wanted if supported.nil? || supported.include?(wanted)
+
+        rank = EFFORT_ORDER.index(wanted)
+        supported.find { |level| EFFORT_ORDER.index(level) >= rank } || supported.last
+      end
+
       private
 
       ##
-      # Request fields the vendor reads beside the OpenAI ones.
+      # Request fields the vendor reads beside the OpenAI ones. Here that is
+      # `reasoning_effort`, for a model the vendor says reasons.
       #
-      # @param _model [String] Model id of the request
-      # @param _kwargs [Hash] The call's parameters
+      # A reasoning model left alone reasons at its own default, which is the
+      # most expensive level on GLM, and the reasoning is billed as output. So
+      # a model that reasons always gets a level, read in this order from the
+      # agent's `reasoning_effort`, its `thinking_level`, and the provider's
+      # default. A model that does not reason gets none, because a vendor may
+      # reject the field for it.
+      #
+      # @param model [String] Model id of the request
+      # @param kwargs [Hash] The call's parameters
       # @return [Hash] Fields merged into the request body
       # @private
       #
-      def extra_request_params(_model, _kwargs)
-        {}
+      def extra_request_params(model, kwargs)
+        return {} unless self.class::ALWAYS_SEND_REASONING_EFFORT || efforts_of(model)
+
+        { reasoning_effort: reasoning_effort_for(model, requested_effort(kwargs)) }
+      end
+
+      # The level the caller named, wherever the caller put it.
+      def requested_effort(kwargs)
+        reasoning = kwargs[:reasoning]
+        kwargs[:reasoning_effort] ||
+          (reasoning.is_a?(Hash) && (reasoning[:reasoning_effort] || reasoning["reasoning_effort"] ||
+                                      reasoning[:effort] || reasoning["effort"])) ||
+          kwargs[:thinking_level]
+      end
+
+      # The levels the model accepts, or nil for a model the table does not know.
+      def efforts_of(model)
+        self.class::MODEL_EFFORTS.find { |pattern, _| model.to_s.match?(pattern) }&.last
+      end
+
+      ##
+      # The answer text of a message's `content`.
+      #
+      # Most vendors send a string. Some send a list of parts for a model that
+      # reasons: the reasoning as one part and the answer as another. Only the
+      # answer is kept, so the caller reads the same string from every vendor.
+      #
+      # @param content [String, Array, nil]
+      # @return [String, nil]
+      # @private
+      #
+      def text_of(content)
+        return content unless content.is_a?(Array)
+
+        content.filter_map do |part|
+          next part if part.is_a?(String)
+          next unless part.is_a?(Hash) && (part["type"] || part[:type]).to_s == "text"
+
+          part["text"] || part[:text]
+        end.join
       end
 
       ##
@@ -204,8 +300,8 @@ module RAAF
           begin
             parsed = RAAF::Utils.parse_json(data)
 
-            if parsed.dig("choices", 0, "delta", "content")
-              content = parsed["choices"][0]["delta"]["content"]
+            content = text_of(parsed.dig("choices", 0, "delta", "content"))
+            if content && !content.empty?
               accumulated_content += content
               yield({ type: "content", content: content, accumulated_content: accumulated_content }) if block_given?
             end
@@ -258,6 +354,11 @@ module RAAF
         handle_api_error(response, provider_name) unless response.code.start_with?("2")
 
         result = RAAF::Utils.parse_json(response.body)
+
+        Array(result["choices"]).each do |choice|
+          message = choice["message"]
+          message["content"] = text_of(message["content"]) if message.is_a?(Hash) && message["content"].is_a?(Array)
+        end
 
         if result["usage"]
           normalized_usage = RAAF::Usage::Normalizer.normalize(

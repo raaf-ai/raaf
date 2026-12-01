@@ -64,12 +64,8 @@ module RAAF
         Aleph-Alpha/Kolibri-1
       ].freeze
 
-      # The effort sent when the caller names none.
-      DEFAULT_REASONING_EFFORT = "low"
-
-      # Every level a caller may name, weakest first. `minimal`, `medium` and
-      # `xhigh` come from OpenAI and Gemini; not every model here has them.
-      EFFORT_ORDER = %w[none minimal low medium high xhigh max].freeze
+      # Every model here reasons, so every request names a level.
+      ALWAYS_SEND_REASONING_EFFORT = true
 
       # The levels a model family accepts, by a pattern on the model id.
       # Checked 2026-12-01 against
@@ -78,14 +74,6 @@ module RAAF
         /glm/i => %w[low high max],
         /kolibri/i => EFFORT_ORDER
       }.freeze
-
-      ##
-      # @param reasoning_effort [String, Symbol, nil] The effort for a call that names none
-      #
-      def initialize(reasoning_effort: nil, **options)
-        super(**options)
-        @default_reasoning_effort = (reasoning_effort || DEFAULT_REASONING_EFFORT).to_s
-      end
 
       ##
       # Gateway providers accept any model id from the remote catalogue.
@@ -97,40 +85,7 @@ module RAAF
         raise ArgumentError, "Model id is required for #{provider_name}" if model.nil? || model.to_s.empty?
       end
 
-      ##
-      # The effort this provider sends for a model, given what the caller asked.
-      #
-      # A level the model has is sent as it is. Any other becomes the nearest
-      # level the model has that is not weaker, and the strongest one when
-      # there is none: `medium` on GLM is `high`, `minimal` is `low`. A model
-      # this table does not know gets the caller's level unchanged.
-      #
-      # @param model [String] Model id
-      # @param requested [String, Symbol, nil] Level the caller asked for
-      # @return [String]
-      #
-      def reasoning_effort_for(model, requested)
-        wanted = requested.to_s.downcase
-        wanted = @default_reasoning_effort unless EFFORT_ORDER.include?(wanted)
-
-        supported = MODEL_EFFORTS.find { |pattern, _| model.to_s.match?(pattern) }&.last
-        return wanted if supported.nil? || supported.include?(wanted)
-
-        rank = EFFORT_ORDER.index(wanted)
-        supported.find { |level| EFFORT_ORDER.index(level) >= rank } || supported.last
-      end
-
       private
-
-      def extra_request_params(model, kwargs)
-        reasoning = kwargs[:reasoning]
-        requested = kwargs[:reasoning_effort] ||
-                    (reasoning.is_a?(Hash) && (reasoning[:reasoning_effort] || reasoning["reasoning_effort"] ||
-                                                reasoning[:effort] || reasoning["effort"])) ||
-                    kwargs[:thinking_level]
-
-        { reasoning_effort: reasoning_effort_for(model, requested) }
-      end
 
       ##
       # A 429 is one of two things here, and only one of them passes by itself.

@@ -54,6 +54,7 @@ module RAAF
       ovh: 120,              # OVHcloud AI Endpoints (EU-hosted)
       nebius: 120,           # Nebius Token Factory (EU via dedicated endpoints)
       hetzner: 100,          # Hetzner Inference API (EU-hosted), per model and token
+      mistral: 60,           # Mistral AI; the real limit depends on the plan
       litellm: nil,          # LiteLLM depends on backend provider
       openrouter: nil        # OpenRouter depends on selected model
     }.freeze

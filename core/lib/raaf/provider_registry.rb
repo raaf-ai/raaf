@@ -52,7 +52,8 @@ module RAAF
       scaleway: "RAAF::Models::ScalewayProvider",
       ovh: "RAAF::Models::OVHProvider",
       nebius: "RAAF::Models::NebiusProvider",
-      hetzner: "RAAF::Models::HetznerProvider"
+      hetzner: "RAAF::Models::HetznerProvider",
+      mistral: "RAAF::Models::MistralProvider"
     }.freeze
 
     # Map of model name patterns to provider short names

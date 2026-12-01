@@ -193,6 +193,13 @@ module RAAF
         "zai-org/GLM-5.3" => { input: 0.63, cached_input: 0.158, output: 2.52, currency: "EUR" },
         "Aleph-Alpha/Kolibri-1" => { input: 0.07, cached_input: 0.018, output: 0.28, currency: "EUR" },
 
+        # GLM as Mistral hosts it, on the EU endpoint, which costs 10% more
+        # than the list price (0.15 / 0.03 cached / 0.50, and 1.40 / 4.40).
+        # Checked 2026-12-01 against https://docs.mistral.ai/resources/changelogs
+        # and https://docs.mistral.ai/inference/regional-inference
+        "zai-glm-5-3-flash" => { input: 0.165, cached_input: 0.033, output: 0.55 },
+        "zai-glm-5-3" => { input: 1.54, output: 4.84 },
+
         # Alibaba Qwen, international deployment, checked 2026-11-04 against
         # https://www.alibabacloud.com/help/en/model-studio/model-pricing. These are
         # the lowest prompt-size tier at list price, so long prompts read low.
