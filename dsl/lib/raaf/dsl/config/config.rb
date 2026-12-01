@@ -97,6 +97,51 @@ module RAAF
             RAAF::DSL.configuration.default_model
         end
 
+        # Get the provider for a specific agent
+        #
+        # Names the provider when the model id does not: a gateway such as
+        # Hetzner or Mistral serves models whose ids no pattern recognises.
+        #
+        # @example YAML configuration
+        #   agents:
+        #     entity_classifier:
+        #       model: "zai-org/GLM-5.3-Flash"
+        #       provider: hetzner
+        #
+        # @return [Symbol, nil] The provider's short name, or nil if not configured
+        def provider_for(agent_name, environment: current_environment)
+          for_agent(agent_name, environment: environment)["provider"]&.to_sym
+        end
+
+        # Get the fallback routes for a specific agent
+        #
+        # Where a request goes when the agent's own provider gives up, in
+        # order. Each names a provider and the id the model has there.
+        #
+        # @example YAML configuration
+        #   agents:
+        #     entity_classifier:
+        #       model: "zai-org/GLM-5.3-Flash"
+        #       provider: hetzner
+        #       fallbacks:
+        #         - provider: mistral
+        #           model: "zai-glm-5-3-flash"
+        #
+        # @return [Array<Hash>] Routes with :provider (Symbol), :model (String,
+        #   or nil for the agent's own model id) and :options (Hash)
+        def fallbacks_for(agent_name, environment: current_environment)
+          Array(for_agent(agent_name, environment: environment)["fallbacks"]).filter_map do |entry|
+            entry = entry.to_h.transform_keys(&:to_s)
+            next if entry["provider"].to_s.empty?
+
+            {
+              provider: entry["provider"].to_sym,
+              model: entry["model"],
+              options: (entry["options"] || {}).to_h.transform_keys(&:to_sym)
+            }
+          end
+        end
+
         # Get temperature for a specific agent
         def temperature_for(agent_name, environment: current_environment)
           for_agent(agent_name, environment: environment)["temperature"] ||

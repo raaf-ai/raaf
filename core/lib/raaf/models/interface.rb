@@ -638,6 +638,11 @@ module RAAF
     # Raised for general API errors
     class APIError < Error; end
 
+    ##
+    # Raised when an account's budget at a provider is spent. Waiting a moment
+    # does not help, so it is not a rate limit; another provider does.
+    class QuotaExceededError < APIError; end
+
   end
 
 end

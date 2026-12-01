@@ -340,6 +340,34 @@ module RAAF
           end
         end
 
+        # Add a provider to hand a request to when the agent's own gives up
+        #
+        # Call it once for each fallback, in order of preference. The same
+        # model has a different id at every host, so each fallback names its
+        # own. See RAAF::Models::FallbackProvider for when a request moves on.
+        # config/ai_agents.yml sets the same thing with a `fallbacks:` list;
+        # a class that declares fallbacks does not read that list.
+        #
+        # @param provider [Symbol, String] Short name of the provider
+        # @param model [String, nil] The model id there; nil for the agent's own
+        # @param options [Hash] Options for the provider's constructor
+        # @return [Array<Hash>] The fallbacks declared so far
+        #
+        # @example
+        #   class EntityClassifierAgent < RAAF::DSL::Agent
+        #     provider :hetzner
+        #     model "zai-org/GLM-5.3-Flash"
+        #     fallback provider: :mistral, model: "zai-glm-5-3-flash"
+        #   end
+        #
+        def fallback(provider: nil, model: nil, **options)
+          if provider
+            _context_config[:fallbacks] = (_context_config[:fallbacks] || []) +
+                                          [{ provider: provider.to_sym, model: model, options: options }]
+          end
+          _context_config[:fallbacks] || []
+        end
+
         # Enable or disable automatic provider detection from model name
         #
         # @param enabled [Boolean, nil] Whether to enable auto-detection
@@ -3095,39 +3123,65 @@ module RAAF
 
       # Setup provider instance based on agent configuration
       #
+      # The provider comes from the class (`provider :name`), else from
+      # config/ai_agents.yml (`provider:`), else from the model id. With
+      # fallbacks declared, in the class or in the yml, the result is a
+      # FallbackProvider over the agent's own provider and each fallback.
+      #
       # @return [Object, nil] Provider instance or nil if not configured
       #
       def setup_provider
-        # Check if auto-detection is enabled (default: true)
-        auto_detect = self.class.auto_detect_provider
+        primary = build_provider(primary_provider_name, self.class.provider_options)
+        fallbacks = fallback_routes
+        return primary if fallbacks.empty?
 
-        # Get explicit provider from configuration
-        provider_name = self.class.provider
+        routes = []
+        routes << { provider: primary, model: nil } if primary
+        routes.concat(fallbacks)
+        return routes.first[:provider] if routes.size == 1 && routes.first[:model].nil?
 
-        # If no explicit provider and auto-detection enabled, detect from model.
-        # Use the instance #model_name (which resolves config/ai_agents.yml via
-        # RAAF::DSL::Config), NOT self.class.model. The class-level getter returns
-        # its "gpt-4o" default whenever the class declares no `model`, so detecting
-        # from it would route a yml-configured Gemini/Perplexity agent to OpenAI —
-        # the actual request is built with #model_name, and the provider must match it.
-        if provider_name.nil? && auto_detect
-          detected_model = model_name
-          provider_name = RAAF::ProviderRegistry.detect(detected_model) if detected_model
+        RAAF::Models::FallbackProvider.new(routes: routes)
+      end
 
+      # The short name of the agent's own provider, or nil when nothing names one.
+      #
+      # Detection uses the instance #model_name (which resolves
+      # config/ai_agents.yml via RAAF::DSL::Config), NOT self.class.model. The
+      # class-level getter returns its "gpt-4o" default whenever the class
+      # declares no `model`, so detecting from it would route a yml-configured
+      # Gemini/Perplexity agent to OpenAI: the actual request is built with
+      # #model_name, and the provider must match it.
+      def primary_provider_name
+        name = self.class.provider || RAAF::DSL::Config.provider_for(agent_name)
+        return name if name
+        return nil unless self.class.auto_detect_provider
+
+        detected_model = model_name
+        RAAF::ProviderRegistry.detect(detected_model) if detected_model
+      end
+
+      # The fallbacks that can be built, as routes for a FallbackProvider. One
+      # that cannot (no API key on this machine, an unknown name) is left out
+      # and logged, so a missing key for a fallback does not stop the agent.
+      def fallback_routes
+        declared = self.class.fallback
+        declared = RAAF::DSL::Config.fallbacks_for(agent_name) if declared.empty?
+
+        declared.filter_map do |entry|
+          provider = build_provider(entry[:provider], entry[:options] || {}, warn: true)
+          { provider: provider, model: entry[:model] } if provider
         end
+      end
 
-        # If we have a provider name, create the instance
-        if provider_name
-          provider_opts = self.class.provider_options
+      def build_provider(provider_name, options, warn: false)
+        return nil unless provider_name
 
-          begin
-            RAAF::ProviderRegistry.create(provider_name, **provider_opts)
-          rescue StandardError
-            nil
-          end
-        else
-          nil # No provider configured
+        RAAF::ProviderRegistry.create(provider_name, **options)
+      rescue StandardError => e
+        if warn
+          RAAF.logger.warn("Fallback provider #{provider_name} for #{agent_name} left out: #{e.message}")
         end
+        nil
       end
 
       # Check if agent has any smart features configured

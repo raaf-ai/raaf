@@ -834,6 +834,13 @@ end
 
 ## Provider Configuration
 
+> **Provider and fallbacks from config/ai_agents.yml.** An agent entry may carry
+> `provider:` (for a model whose id names no provider) and `fallbacks:` (a list of
+> `provider`, `model` and optional `options`). The class wins over the yml:
+> `provider :name` and `fallback provider:, model:` in the class are read first.
+> With fallbacks the agent runs on a `RAAF::Models::FallbackProvider`; see
+> `providers/CLAUDE.md` § "Falling back to another host".
+
 **NEW:** RAAF DSL agents now support automatic provider detection and configuration using short names:
 
 ```ruby

@@ -92,7 +92,7 @@ module RAAF
       #
       def handle_api_error(response, provider)
         if response.code.to_i == 429 && response.body.to_s.include?("token limit exceeded")
-          raise APIError, "#{provider} spending cap reached for this token; raise it in the Hetzner Console"
+          raise QuotaExceededError, "#{provider} spending cap reached for this token; raise it in the Hetzner Console"
         end
         if response.code.to_i == 504
           raise APIError, "#{provider} ended the request after 300 seconds; lower max_tokens or the reasoning effort"

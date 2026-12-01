@@ -1713,6 +1713,55 @@ model has) sends `reasoning_effort` for every matching model: the agent's
 level the model has that is not weaker. `ALWAYS_SEND_REASONING_EFFORT = true`
 sends it for every model. `SEED_PARAM` renames the seed field.
 
+### Falling back to another host
+
+`RAAF::Models::FallbackProvider` (raaf-core) wraps an ordered list of routes, each
+a provider and the id the model has there, and hands a request to the next route
+when one gives up.
+
+```ruby
+provider = RAAF::Models::FallbackProvider.new(
+  routes: [
+    { provider: RAAF::Models::HetznerProvider.new, model: "zai-org/GLM-5.3-Flash" },
+    { provider: RAAF::Models::MistralProvider.new, model: "zai-glm-5-3-flash" }
+  ]
+)
+```
+
+In a DSL agent, or per agent in `config/ai_agents.yml`:
+
+```ruby
+class EntityClassifierAgent < RAAF::DSL::Agent
+  provider :hetzner
+  model "zai-org/GLM-5.3-Flash"
+  fallback provider: :mistral, model: "zai-glm-5-3-flash"
+end
+```
+
+```yaml
+entity_classifier:
+  model: "zai-org/GLM-5.3-Flash"
+  provider: hetzner
+  fallbacks:
+    - provider: mistral
+      model: "zai-glm-5-3-flash"
+```
+
+- It moves on for an error that says something about the provider (no connection,
+  timeout, rate limit, server error, rejected key, `QuotaExceededError`, a refused
+  request), not for an `ArgumentError` in the caller's code.
+- Every route but the last gets `attempts` tries (default 2) instead of the
+  provider's own five.
+- A route that failed for a reason that outlasts one request is skipped for
+  `cooldown` seconds (default 60) by every FallbackProvider in the process.
+- The answer carries `"served_by"` (provider, model, failover). Set
+  `RAAF::Models::FallbackProvider.on_failover` to count or alert.
+- A stream that has sent a chunk is not handed over.
+- A fallback whose provider cannot be built (no API key) is left out with a warning.
+
+The same model at another host is not guaranteed to behave the same: hosts
+quantise differently. Replay recorded spans on a fallback before relying on it.
+
 ### Choosing a target for ProspectsRadar agents
 
 | Need | Use |
