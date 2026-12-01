@@ -190,18 +190,19 @@ RSpec.describe RAAF::Tracing::NoOpTracer do
       end.not_to(change { tracer.processors.size })
     end
 
-    it "doesn't create objects during span operations" do
-      # Verify that no objects are created/stored during normal operations
-      initial_object_count = ObjectSpace.count_objects[:TOTAL]
-
+    it "retains nothing from span operations" do
+      # ObjectSpace.count_objects[:TOTAL] counts heap slots, which the GC grows
+      # and shrinks on its own schedule, so it says nothing reliable about this
+      # tracer. What a no-op tracer must guarantee is that it keeps no state:
+      # after any number of spans it still holds no instance variables and no
+      # processors.
       100.times do
         tracer.agent_span("test") { "work" }
         tracer.tool_span("test") { "work" }
       end
 
-      final_object_count = ObjectSpace.count_objects[:TOTAL]
-      # Allow for minimal object creation (test framework overhead)
-      expect(final_object_count - initial_object_count).to be < 10
+      expect(tracer.instance_variables).to be_empty
+      expect(tracer.processors).to be_empty
     end
   end
 end

@@ -226,9 +226,10 @@ RSpec.describe RAAF::Eval::SpanReplayer do
 
     it "is the default provider when the name is unknown" do
       allow(RAAF::ProviderRegistry).to receive(:registered?).with(:nowhere).and_return(false)
+      default_provider = instance_double(RAAF::Models::ResponsesProvider)
+      allow(RAAF::Models::ResponsesProvider).to receive(:new).with(no_args).and_return(default_provider)
 
-      expect(replayer.send(:build_provider, "some-model", { provider: :nowhere }))
-        .to be_a(RAAF::Models::ResponsesProvider)
+      expect(replayer.send(:build_provider, "some-model", { provider: :nowhere })).to be(default_provider)
     end
   end
 end

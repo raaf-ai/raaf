@@ -88,7 +88,7 @@ RSpec.describe "Statistical Evaluators" do
         expect(result[:label]).to eq("good")
         expect(result[:score]).to eq(1.0)
         expect(result[:details]).to include(items_compared: 3, items_consistent: 3, worst_items: [])
-        expect(result[:message]).to eq("[GOOD] 3 of 3 items consistent across 3 runs (tolerance: 1)")
+        expect(result[:message]).to eq("[GOOD] 3 of 3 comparable items consistent across 3 runs (tolerance: 1)")
       end
     end
 
@@ -105,7 +105,7 @@ RSpec.describe "Statistical Evaluators" do
         expect(result[:score]).to eq(0.5)
         expect(result[:label]).to eq("bad")
         expect(result[:details][:worst_items])
-          .to eq([{ key: "funding", values: [100, 55, 55], score: 0.0 }])
+          .to eq([{ key: "funding", values: [100, 55, 55], answered: 3, score: 0.0 }])
         expect(result[:message]).to end_with("; worst funding [100, 55, 55]")
       end
     end
@@ -113,12 +113,26 @@ RSpec.describe "Statistical Evaluators" do
     context "with an item one run left out" do
       let(:result) { { data: [{ "e1" => 3, "e2" => 4 }, { "e1" => 3 }] } }
 
-      it "counts the omission as a different answer" do
+      it "reports the omission without spending the score on it" do
         result = evaluator.evaluate(field_context, tolerance: 1)
 
-        expect(result[:score]).to eq(0.5)
-        expect(result[:details][:items_missing_from_a_run]).to eq(1)
-        expect(described_class.format_result(result)).to include("| e2 | 4, missing | 0.0 |")
+        expect(result[:score]).to eq(1.0)
+        expect(result[:details]).to include(items_compared: 1, items_not_comparable: 1, items_missing_from_a_run: 1)
+        expect(result[:message]).to end_with("; 1 item(s) absent from a run")
+        expect(described_class.format_result(result)).to include("1 of 1 items gave the same answer across 2 runs")
+      end
+    end
+
+    context "with no item that two runs both answered" do
+      let(:result) { { data: [{ "e1" => 3 }, { "e2" => 4 }] } }
+
+      it "reports an error rather than a verdict" do
+        result = evaluator.evaluate(field_context, tolerance: 1)
+
+        expect(result[:error]).to be true
+        expect(result[:details]).to include(items_not_comparable: 2, items_missing_from_a_run: 2)
+        expect(result[:message])
+          .to eq("[ERROR] The 2 runs share no item to compare (2 item(s) appeared in one run only)")
       end
     end
 

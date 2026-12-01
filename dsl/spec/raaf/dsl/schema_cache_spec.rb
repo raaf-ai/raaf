@@ -369,7 +369,10 @@ RSpec.describe RAAF::DSL::SchemaCache do
         end
 
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time
-        expect(elapsed).to be < 0.1 # 1000 cache hits stay well under a tenth of a second
+        # 1000 cache hits take a few milliseconds on an idle machine. The bound
+        # is loose on purpose: the suite runs beside eight other gems on the CI
+        # workstation, and a miss would cost seconds, not tenths.
+        expect(elapsed).to be < 0.5
       end
     end
 
