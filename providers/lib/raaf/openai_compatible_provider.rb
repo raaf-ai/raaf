@@ -23,6 +23,10 @@ module RAAF
     # - +PROVIDER_DISPLAY_NAME+ [String] human-readable provider name
     # - +USAGE_PROVIDER_KEY+ [String] key passed to the usage normalizer
     #
+    # Subclasses MAY define +DEFAULT_TIMEOUT+ [Integer], the seconds to wait for
+    # an answer, and MAY override +extra_request_params+ to add fields the
+    # vendor reads beside the OpenAI ones.
+    #
     # @example Defining a new OpenAI-compatible provider
     #   class MyProvider < OpenAICompatibleProvider
     #     API_BASE = "https://api.example.com/v1"
@@ -33,18 +37,27 @@ module RAAF
     #   end
     #
     class OpenAICompatibleProvider < ModelInterface
+      # Seconds to wait for the answer. Net::HTTP's own default, kept so that
+      # a subclass that does not set it behaves as before.
+      DEFAULT_TIMEOUT = 60
+
+      # Seconds to wait for the connection.
+      OPEN_TIMEOUT = 20
+
       ##
       # Initialize a new OpenAI-compatible provider
       #
       # @param api_key [String, nil] API key (defaults to the subclass API_KEY_ENV var)
       # @param api_base [String, nil] API base URL (defaults to the subclass API_BASE)
+      # @param timeout [Integer, nil] Seconds to wait for an answer (defaults to the subclass DEFAULT_TIMEOUT)
       # @param options [Hash] Additional options for the provider
       # @raise [AuthenticationError] if API key is not provided
       #
-      def initialize(api_key: nil, api_base: nil, **options)
-        super
+      def initialize(api_key: nil, api_base: nil, timeout: nil, **options)
+        super(api_key: api_key, api_base: api_base, **options)
         @api_key ||= ENV.fetch(self.class::API_KEY_ENV, nil)
         @api_base ||= api_base || self.class::API_BASE
+        @timeout = timeout || self.class::DEFAULT_TIMEOUT
 
         raise AuthenticationError, "#{provider_name} API key is required" unless @api_key
       end
@@ -83,6 +96,11 @@ module RAAF
         body[:frequency_penalty] = kwargs[:frequency_penalty] if kwargs[:frequency_penalty]
         body[:user] = kwargs[:user] if kwargs[:user]
         body[:response_format] = kwargs[:response_format] if kwargs[:response_format]
+        # An agent that fixes its seed asks for a repeatable answer; dropping
+        # it here made the same agent repeatable on one provider and not on
+        # the next.
+        body[:seed] = kwargs[:seed] if kwargs[:seed]
+        body.merge!(extra_request_params(model, kwargs))
 
         if stream
           stream_response(body, &block)
@@ -131,6 +149,33 @@ module RAAF
       end
 
       private
+
+      ##
+      # Request fields the vendor reads beside the OpenAI ones.
+      #
+      # @param _model [String] Model id of the request
+      # @param _kwargs [Hash] The call's parameters
+      # @return [Hash] Fields merged into the request body
+      # @private
+      #
+      def extra_request_params(_model, _kwargs)
+        {}
+      end
+
+      ##
+      # A connection to the vendor, with this provider's timeouts.
+      #
+      # @param uri [URI] The endpoint
+      # @return [Net::HTTP]
+      # @private
+      #
+      def http_for(uri)
+        http = Net::HTTP.new(uri.host, uri.port)
+        http.use_ssl = uri.scheme == "https"
+        http.open_timeout = OPEN_TIMEOUT
+        http.read_timeout = @timeout
+        http
+      end
 
       ##
       # Handles streaming responses (Server-Sent Events)
@@ -201,8 +246,7 @@ module RAAF
       #
       def make_request(body)
         uri = URI("#{@api_base}/chat/completions")
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = true
+        http = http_for(uri)
 
         request = Net::HTTP::Post.new(uri)
         request["Authorization"] = "Bearer #{@api_key}"
@@ -238,7 +282,7 @@ module RAAF
         body[:stream] = true
         uri = URI("#{@api_base}/chat/completions")
 
-        Net::HTTP.start(uri.host, uri.port, use_ssl: true) do |http|
+        http_for(uri).start do |http|
           request = Net::HTTP::Post.new(uri)
           request["Authorization"] = "Bearer #{@api_key}"
           request["Content-Type"] = "application/json"

@@ -53,6 +53,7 @@ module RAAF
       scaleway: 300,         # Scaleway Generative APIs (EU-hosted)
       ovh: 120,              # OVHcloud AI Endpoints (EU-hosted)
       nebius: 120,           # Nebius Token Factory (EU via dedicated endpoints)
+      hetzner: 100,          # Hetzner Inference API (EU-hosted), per model and token
       litellm: nil,          # LiteLLM depends on backend provider
       openrouter: nil        # OpenRouter depends on selected model
     }.freeze

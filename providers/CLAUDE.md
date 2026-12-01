@@ -1665,6 +1665,7 @@ They are **gateways**, so:
 | Scaleway | `ScalewayProvider` | `https://api.scaleway.ai/v1` | `SCW_SECRET_KEY` | Paris 🇫🇷 (EU-only) | Qwen, DeepSeek, Llama, gpt-oss |
 | OVHcloud | `OVHProvider` | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | `OVHCLOUD_API_KEY` | Gravelines 🇫🇷 (EU-only) | Qwen, DeepSeek(-R1), Llama, Mistral |
 | Nebius | `NebiusProvider` | `https://api.tokenfactory.nebius.com/v1` | `NEBIUS_API_KEY` | EU **via dedicated endpoints** | DeepSeek, Qwen, **GLM**, **Kimi K2** |
+| Hetzner | `HetznerProvider` | `https://inference.hetzner.com/v1` | `HETZNER_INFERENCE_TOKEN` | Europe (EU-only) | **GLM 5.3**, **GLM 5.3 Flash**, Kolibri 1 |
 
 ```ruby
 # Route a PII agent to EU-resident inference
@@ -1678,6 +1679,7 @@ end
 Model-id examples per host:
 - Scaleway: `qwen3.5-397b-a17b`, `qwen3-235b-a22b-instruct-2507`, `deepseek-r1-distill-llama-70b`
 - OVHcloud: `qwen3-32b`, `qwen3-coder-30b-a3b-instruct`, `deepseek-r1-distill-llama-70b`
+- Hetzner: `zai-org/GLM-5.3-Flash`, `zai-org/GLM-5.3`, `Aleph-Alpha/Kolibri-1` (case-sensitive; an unknown id answers 401)
 - Nebius: `deepseek-ai/DeepSeek-R1-0528`, `Qwen/Qwen3-235B-A22B`, `zai-org/GLM-4.6`, `moonshotai/Kimi-K2-Instruct` (HuggingFace `org/name` format)
 
 > ⚠️ **Nebius residency:** serverless endpoints may route outside the EU.
@@ -1685,6 +1687,15 @@ Model-id examples per host:
 > point `api_base` at it, or verify the region before sending PII. Scaleway and
 > OVHcloud are EU-only by design and are the safer default for PII. Nebius is the
 > only one of the three carrying **GLM and Kimi K2**.
+
+> **Hetzner reasoning:** GLM reasons at `max` unless told otherwise, bills the
+> reasoning as output, and falls back to `max` without an error for a level it
+> does not have (it has `low`, `high`, `max`). `HetznerProvider` therefore always
+> sends `reasoning_effort`: the agent's `reasoning_effort`, else its
+> `thinking_level`, else `low`, moved to the nearest level the model has that is
+> not weaker (`medium` → `high`). Limits: 100 requests a minute per model and
+> token, 300 seconds per request (the provider's timeout), and a monthly spending
+> cap per token that answers 429 once reached.
 
 ### Choosing a target for ProspectsRadar agents
 

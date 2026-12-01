@@ -368,10 +368,27 @@ module RAAF
             RAAF::Models::ResponsesProvider.new
           end
         else
-          # Default to ResponsesProvider
-          RAAF.logger.info "[SpanReplayer] Using default ResponsesProvider for provider type: #{provider_type}"
-          RAAF::Models::ResponsesProvider.new
+          registered_provider(provider_type) || begin
+            RAAF.logger.info "[SpanReplayer] Using default ResponsesProvider for provider type: #{provider_type}"
+            RAAF::Models::ResponsesProvider.new
+          end
         end
+      end
+
+      ##
+      # A provider the registry knows by name, for the ones the list above
+      # does not spell out: the gateways (:scaleway, :ovh, :nebius, :hetzner)
+      # and the OpenAI-compatible vendors. A replay asked to run on one of
+      # them used to go to OpenAI, which then rejected the model id.
+      # @param provider_type [Symbol, nil] Provider short name
+      # @return [Object, nil] Provider instance, or nil when the name is unknown or it cannot start
+      def registered_provider(provider_type)
+        return nil if provider_type.nil? || !RAAF::ProviderRegistry.registered?(provider_type)
+
+        RAAF::ProviderRegistry.create(provider_type)
+      rescue StandardError => e
+        RAAF.logger.warn "[SpanReplayer] Could not build provider #{provider_type}: #{e.message}"
+        nil
       end
 
       ##

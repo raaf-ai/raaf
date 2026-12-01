@@ -212,4 +212,23 @@ RSpec.describe RAAF::Eval::SpanReplayer do
       end
     end
   end
+
+  describe "the provider a replay runs on" do
+    let(:attributes) { { "agent.model" => "gemini-3.8-flash" } }
+    let(:gateway) { Object.new }
+
+    it "is built from the registry when asked for by a name the replayer does not spell out" do
+      allow(RAAF::ProviderRegistry).to receive(:registered?).with(:hetzner).and_return(true)
+      allow(RAAF::ProviderRegistry).to receive(:create).with(:hetzner).and_return(gateway)
+
+      expect(replayer.send(:build_provider, "zai-org/GLM-5.3-Flash", { provider: :hetzner })).to be(gateway)
+    end
+
+    it "is the default provider when the name is unknown" do
+      allow(RAAF::ProviderRegistry).to receive(:registered?).with(:nowhere).and_return(false)
+
+      expect(replayer.send(:build_provider, "some-model", { provider: :nowhere }))
+        .to be_a(RAAF::Models::ResponsesProvider)
+    end
+  end
 end
