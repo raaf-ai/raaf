@@ -236,4 +236,34 @@ RSpec.describe RAAF::Usage::Normalizer do
       end
     end
   end
+
+  describe "cached input" do
+    it "reads it from the Chat Completions block, prompt_tokens_details" do
+      response = { "usage" => { "prompt_tokens" => 6017, "completion_tokens" => 12, "total_tokens" => 6029,
+                                "prompt_tokens_details" => { "cached_tokens" => 4352 },
+                                "completion_tokens_details" => { "reasoning_tokens" => 6 } } }
+
+      usage = described_class.normalize(response, provider_name: "hetzner", model: "zai-org/GLM-5.3-Flash")
+
+      expect(usage[:input_tokens_details]).to eq(cached_tokens: 4352)
+      expect(usage[:output_tokens_details]).to eq(reasoning_tokens: 6)
+    end
+
+    it "keeps Anthropic's counts, which stand beside the input" do
+      response = { "usage" => { "input_tokens" => 100, "output_tokens" => 20,
+                                "cache_read_input_tokens" => 900, "cache_creation_input_tokens" => 300 } }
+
+      usage = described_class.normalize(response, provider_name: "anthropic", model: "claude-sonnet-4-6")
+
+      expect(usage).to include(cache_read_input_tokens: 900, cache_creation_input_tokens: 300)
+    end
+
+    it "adds nothing for a usage without cached input" do
+      response = { "usage" => { "input_tokens" => 100, "output_tokens" => 20, "cache_read_input_tokens" => 0 } }
+
+      usage = described_class.normalize(response, provider_name: "openai", model: "gpt-4o")
+
+      expect(usage.keys).not_to include(:input_tokens_details, :cache_read_input_tokens, :cache_creation_input_tokens)
+    end
+  end
 end

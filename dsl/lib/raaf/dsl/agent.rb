@@ -1698,6 +1698,9 @@ module RAAF
       # @param model [String] Model identifier (e.g., "gpt-4o", "claude-3-5-sonnet")
       # @return [Float] Estimated cost in USD
       def calculate_estimated_cost(usage, model)
+        priced = RAAF::Usage::CostCalculator.calculate_cost(usage.to_h.transform_keys(&:to_sym), model: model.to_s)
+        return priced[:total_cost] if priced
+
         input_tokens = (usage[:input_tokens] || usage["input_tokens"] || 0).to_f
         output_tokens = (usage[:output_tokens] || usage["output_tokens"] || 0).to_f
 

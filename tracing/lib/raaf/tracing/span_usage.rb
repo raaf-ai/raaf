@@ -42,6 +42,7 @@ module RAAF
       # +llm.tokens.input+ is what +LLMCollector+ emits today; the
       # +llm.usage.*+ pair comes from +LLMSpanWrapper+. Cache-read tokens are
       # deliberately absent — the provider already counts them inside input.
+      # CACHED_KEYS says how many of the input tokens they were.
       #
       # +decision.tokens.*+ is what +DecisionCollector+ writes. A decision span
       # is billed by the fee it reports rather than by these, but the counts
@@ -56,6 +57,10 @@ module RAAF
       # Attribute keys carrying the total token count, most specific first.
       TOTAL_KEYS = ["total_tokens", "llm.usage.total_tokens", "llm.tokens.total",
                     "decision.tokens.total"].freeze
+
+      # Attribute keys carrying how much of the input the provider read from
+      # its prompt cache. That part is inside the input count and costs less.
+      CACHED_KEYS = ["cached_input_tokens", "llm.usage.cached_input_tokens"].freeze
 
       # Attribute keys carrying the model name, most specific first.
       #
@@ -111,7 +116,7 @@ module RAAF
       #
       # +usage+ is here as a whole object because {NESTED_USAGE_KEYS} reads
       # inside it; it is small.
-      BILLING_KEYS = (INPUT_KEYS + OUTPUT_KEYS + TOTAL_KEYS + MODEL_KEYS +
+      BILLING_KEYS = (INPUT_KEYS + OUTPUT_KEYS + TOTAL_KEYS + CACHED_KEYS + MODEL_KEYS +
                       FEE_CENT_KEYS + PROVIDER_KEYS +
                       [COMPONENT_TYPE_KEY, COMPONENT_NAME_KEY, "usage"]).uniq.freeze
 
@@ -120,14 +125,15 @@ module RAAF
         # Token usage and model recorded in a span attributes payload.
         #
         # @param attributes [Hash, nil] Span attributes, string or symbol keyed
-        # @return [Hash] +{ input:, output:, total:, model: }+, nil where absent
+        # @return [Hash] +{ input:, output:, total:, model: }+, nil where absent,
+        #   and +cached:+ when the provider read part of the input from its cache
         def from_attributes(attributes)
           {
             input: token(attributes, INPUT_KEYS, :input),
             output: token(attributes, OUTPUT_KEYS, :output),
             total: token(attributes, TOTAL_KEYS, :total),
             model: model(attributes)
-          }
+          }.merge(cached_part(cached_tokens(attributes)))
         end
 
         # Token usage and model for a span, preferring the native columns.
@@ -146,6 +152,7 @@ module RAAF
             output: token_column(span, :output_tokens) || payload[:output],
             total: token_column(span, :total_tokens) || payload[:total],
             model: clean_model(column(span, :agent_model)) || payload[:model] }
+            .merge(cached_part(token_column(span, :cached_input_tokens) || payload[:cached]))
         end
 
         # Total tokens a span consumed, however it recorded them.
@@ -224,7 +231,10 @@ module RAAF
           pricing = pricing_for(model, at: at)
           return nil unless pricing
 
-          input_cost = (usage[:input].to_i / 1_000_000.0) * pricing[:input].to_f
+          input_cost = RAAF::Usage::CostCalculator.input_cost(
+            { input_tokens: usage[:input].to_i, input_tokens_details: { cached_tokens: usage[:cached].to_i } },
+            pricing
+          )
           output_cost = (billable_output(usage) / 1_000_000.0) * pricing[:output].to_f
 
           { input_cost: input_cost.round(6),
@@ -441,6 +451,24 @@ module RAAF
           end
 
           nil
+        end
+
+        # Input tokens the provider read from its cache: a flat key, or the
+        # block a nested +usage+ hash carries them in.
+        def cached_tokens(attributes)
+          CACHED_KEYS.each do |key|
+            value = to_token(lookup(attributes, key))
+            return value if value
+          end
+
+          details = lookup(lookup(attributes, "usage"), "input_tokens_details")
+          to_token(lookup(details, "cached_tokens"))
+        end
+
+        # +cached:+ only when there is something to say, so a span without
+        # cached input reads as it always did.
+        def cached_part(cached)
+          cached.to_i.positive? ? { cached: cached } : {}
         end
 
         def model(attributes)

@@ -359,4 +359,39 @@ RSpec.describe RAAF::Tracing::SpanUsage do
       expect(described_class.priced?(model: nil)).to be(false)
     end
   end
+
+  describe "cached input" do
+    it "reads how much of the input came from the provider's cache" do
+      usage = described_class.from_attributes("input_tokens" => 6000, "output_tokens" => 10, "total_tokens" => 6010,
+                                              "cached_input_tokens" => 4000, "agent.model" => "gemini-3.8-flash")
+
+      expect(usage[:cached]).to eq(4000)
+    end
+
+    it "reads it from a nested usage hash too" do
+      usage = described_class.from_attributes(
+        "usage" => { "input_tokens" => 6000, "output_tokens" => 10, "input_tokens_details" => { "cached_tokens" => 4000 } },
+        "model" => "gpt-4o"
+      )
+
+      expect(usage[:cached]).to eq(4000)
+    end
+
+    it "costs that part at the cache price" do
+      usage = { input: 1_000_000, output: 0, total: 1_000_000, cached: 400_000, model: "gemini-3.8-flash" }
+
+      # 600k at 0.75 + 400k at 0.075
+      expect(described_class.cost(usage, Date.new(2026, 12, 1))).to eq(0.48)
+    end
+
+    it "costs a span without it as before" do
+      usage = { input: 1_000_000, output: 0, total: 1_000_000, model: "gemini-3.8-flash" }
+
+      expect(described_class.cost(usage, Date.new(2026, 12, 1))).to eq(0.75)
+    end
+
+    it "is among the keys a billing query selects" do
+      expect(described_class::BILLING_KEYS).to include("cached_input_tokens")
+    end
+  end
 end

@@ -176,14 +176,15 @@ module RAAF
       #
       # @param attributes [Hash, nil] Sanitized span attributes
       # @return [Hash] Subset of
-      #   { input_tokens:, output_tokens:, total_tokens:, agent_model:,
-      #     call_fee_cents: }
+      #   { input_tokens:, output_tokens:, total_tokens:, cached_input_tokens:,
+      #     agent_model:, call_fee_cents: }
       def self.token_columns_from(attributes)
         usage = ::RAAF::Tracing::SpanUsage.from_attributes(attributes)
 
         { input_tokens: usage[:input],
           output_tokens: usage[:output],
           total_tokens: usage[:total],
+          cached_input_tokens: usage[:cached],
           agent_model: usage[:model],
           call_fee_cents: ::RAAF::Tracing::SpanUsage.fee_cents_from(attributes) }.compact
       end

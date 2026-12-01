@@ -753,13 +753,19 @@ module RAAF
         candidates = metadata["candidatesTokenCount"] || 0
         total = metadata["totalTokenCount"] || 0
         thoughts = metadata["thoughtsTokenCount"] || [total - prompt - candidates, 0].max
+        # Input Gemini read from its cache, which it does by itself for a
+        # prompt that starts like an earlier one. It is part of
+        # promptTokenCount and costs a tenth of the input price.
+        cached = metadata["cachedContentTokenCount"].to_i
 
-        {
+        usage = {
           "input_tokens" => prompt,
           "output_tokens" => candidates + thoughts,
           "reasoning_tokens" => thoughts,
           "total_tokens" => [total, prompt + candidates + thoughts].max
         }
+        usage["input_tokens_details"] = { "cached_tokens" => cached } if cached.positive?
+        usage
       end
 
       ##

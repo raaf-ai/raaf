@@ -257,6 +257,29 @@ RSpec.describe RAAF::Execution::ConversationManager do
   end
 
   describe "#accumulate_usage" do
+    it "adds up what the totals are made of: cached input and reasoning output" do
+      conversation_manager.accumulate_usage(
+        { input_tokens: 6000, output_tokens: 20, total_tokens: 6020,
+          input_tokens_details: { cached_tokens: 4000 }, output_tokens_details: { reasoning_tokens: 5 } }
+      )
+      conversation_manager.accumulate_usage(
+        { input_tokens: 6000, output_tokens: 30, total_tokens: 6030,
+          "input_tokens_details" => { "cached_tokens" => 4352 } }
+      )
+
+      expect(conversation_manager.accumulated_usage).to include(
+        input_tokens: 12_000,
+        input_tokens_details: { cached_tokens: 8352 },
+        output_tokens_details: { reasoning_tokens: 5 }
+      )
+    end
+
+    it "adds no detail block for turns that have none" do
+      conversation_manager.accumulate_usage({ input_tokens: 5, output_tokens: 8, total_tokens: 13 })
+
+      expect(conversation_manager.accumulated_usage.keys).to eq(%i[input_tokens output_tokens total_tokens])
+    end
+
     context "with standard usage format" do
       it "accumulates input_tokens, output_tokens, and total_tokens" do
         usage = { input_tokens: 10, output_tokens: 15, total_tokens: 25 }

@@ -37,12 +37,21 @@ module RAAF
           total_tokens: extract_total_tokens(usage),
           output_tokens_details: extract_output_details(usage),
           input_tokens_details: extract_input_details(usage),
+          # Anthropic reports cached input beside input_tokens, not inside it.
+          cache_read_input_tokens: positive(usage, :cache_read_input_tokens),
+          cache_creation_input_tokens: positive(usage, :cache_creation_input_tokens),
           provider_metadata: {
             provider_name: provider_name,
             model: model,
             raw_usage: usage.dup
           }
         }.compact
+      end
+
+      # A count from the usage, or nil when it is absent or zero.
+      def self.positive(usage, key)
+        value = usage[key] || usage[key.to_s]
+        value if value.is_a?(Numeric) && value.positive?
       end
 
       # Extract usage from response (handles both symbol and string keys)
@@ -81,7 +90,9 @@ module RAAF
 
         # Reasoning tokens (o1, o3, reasoning models)
         reasoning = usage.dig(:output_tokens_details, :reasoning_tokens) ||
-                    usage.dig("output_tokens_details", "reasoning_tokens")
+                    usage.dig("output_tokens_details", "reasoning_tokens") ||
+                    usage.dig(:completion_tokens_details, :reasoning_tokens) ||
+                    usage.dig("completion_tokens_details", "reasoning_tokens")
         details[:reasoning_tokens] = reasoning if reasoning && reasoning > 0
 
         # Future: audio_tokens for multimodal
@@ -94,9 +105,12 @@ module RAAF
       def self.extract_input_details(usage)
         details = {}
 
-        # Cached tokens (prompt caching - future)
+        # Input the host read from its prompt cache. The Chat Completions
+        # format calls the block prompt_tokens_details.
         cached = usage.dig(:input_tokens_details, :cached_tokens) ||
-                 usage.dig("input_tokens_details", "cached_tokens")
+                 usage.dig("input_tokens_details", "cached_tokens") ||
+                 usage.dig(:prompt_tokens_details, :cached_tokens) ||
+                 usage.dig("prompt_tokens_details", "cached_tokens")
         details[:cached_tokens] = cached if cached && cached > 0
 
         # Future: audio_tokens for multimodal

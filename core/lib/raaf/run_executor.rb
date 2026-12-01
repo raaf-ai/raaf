@@ -372,6 +372,13 @@ module RAAF
       span[:attributes][:input_tokens] = result.usage[:input_tokens] || 0
       span[:attributes][:output_tokens] = result.usage[:output_tokens] || 0
       span[:attributes][:total_tokens] = result.usage[:total_tokens] || 0
+
+      # Input the provider read from its cache, which costs less than fresh
+      # input. Written only when there was any, so a span without it stays as
+      # it was.
+      details = result.usage[:input_tokens_details] || result.usage["input_tokens_details"]
+      cached = details.respond_to?(:[]) ? (details[:cached_tokens] || details["cached_tokens"]).to_i : 0
+      span[:attributes][:cached_input_tokens] = cached if cached.positive?
     end
 
     ##

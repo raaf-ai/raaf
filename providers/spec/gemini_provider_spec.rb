@@ -434,6 +434,22 @@ RSpec.describe RAAF::Models::GeminiProvider do
     end
 
     describe "#extract_usage_metadata" do
+      it "reports the input Gemini read from its cache, which is part of the prompt count" do
+        usage = provider.send(:extract_usage_metadata,
+                              "promptTokenCount" => 6000, "candidatesTokenCount" => 10,
+                              "totalTokenCount" => 6010, "cachedContentTokenCount" => 4096)
+
+        expect(usage["input_tokens"]).to eq(6000)
+        expect(usage["input_tokens_details"]).to eq("cached_tokens" => 4096)
+      end
+
+      it "adds no cache block when nothing came from the cache" do
+        usage = provider.send(:extract_usage_metadata,
+                              "promptTokenCount" => 6000, "candidatesTokenCount" => 10, "totalTokenCount" => 6010)
+
+        expect(usage).not_to have_key("input_tokens_details")
+      end
+
       it "extracts and converts usage metadata" do
         metadata = {
           "promptTokenCount" => 10,

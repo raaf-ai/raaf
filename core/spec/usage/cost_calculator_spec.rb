@@ -387,7 +387,9 @@ RSpec.describe RAAF::Usage::CostCalculator do
 
         pricing = described_class.get_pricing("gpt-4o")
 
-        expect(pricing).to eq(dynamic_pricing)
+        # Helicone lists no cache price, so the table's share of the input
+        # price (1.25 of 2.50) carries over to the dynamic input price.
+        expect(pricing).to eq(dynamic_pricing.merge(cached_input: 1.5))
         expect(RAAF.logger).to have_received(:debug).with("Using dynamic pricing for gpt-4o from Helicone")
       end
 
@@ -529,5 +531,148 @@ RSpec.describe RAAF::Usage::CostCalculator do
       expect(described_class.calculate_cost(usage, model: "gemini-4-argon", at: Date.new(2026, 11, 30))[:total_cost]).to eq(12.0)
       expect(described_class.calculate_cost(usage, model: "gemini-4-argon", at: Date.new(2026, 12, 1))[:total_cost]).to eq(24.0)
     end
+  end
+
+  describe "cached input" do
+    after { RAAF::Usage::ExchangeRates.reset! }
+
+    it "costs the cache price for the part of the input the host read from its cache" do
+      usage = { input_tokens: 1_000_000, output_tokens: 0, input_tokens_details: { cached_tokens: 400_000 } }
+
+      # 600k fresh at 0.75 + 400k cached at 0.075
+      cost = described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: Date.new(2026, 12, 1))
+
+      expect(cost[:input_cost]).to eq(0.48)
+    end
+
+    it "follows a dated price change for the cache price too" do
+      usage = { input_tokens: 1_000_000, output_tokens: 0, input_tokens_details: { cached_tokens: 1_000_000 } }
+
+      expect(described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: Date.new(2026, 12, 31))[:input_cost])
+        .to eq(0.075)
+      expect(described_class.calculate_cost(usage, model: "gemini-3.8-flash", at: Date.new(2027, 1, 1))[:input_cost])
+        .to eq(0.15)
+    end
+
+    it "costs the full input price for a model that lists no cache price" do
+      usage = { input_tokens: 1_000_000, output_tokens: 0, input_tokens_details: { cached_tokens: 400_000 } }
+
+      expect(described_class.calculate_cost(usage, model: "sonar-pro")[:input_cost]).to eq(3.0)
+    end
+
+    it "never counts more cached input than there was input" do
+      usage = { input_tokens: 100, output_tokens: 0, input_tokens_details: { cached_tokens: 5_000 } }
+
+      expect(described_class.calculate_cost(usage, model: "gpt-4o")[:input_cost]).to eq(0.000125)
+    end
+
+    it "reads string keys as well" do
+      usage = { input_tokens: 1_000_000, output_tokens: 0, "input_tokens_details" => { "cached_tokens" => 1_000_000 } }
+
+      expect(described_class.calculate_cost(usage, model: "gpt-4o")[:input_cost]).to eq(1.25)
+    end
+
+    it "costs Anthropic's cache reads and writes, which it reports beside the input" do
+      usage = { input_tokens: 1_000_000, output_tokens: 0,
+                cache_read_input_tokens: 1_000_000, cache_creation_input_tokens: 1_000_000 }
+
+      # 3.00 fresh + 0.30 read (a tenth) + 3.75 written (a quarter more)
+      expect(described_class.calculate_cost(usage, model: "claude-sonnet-4-6")[:input_cost]).to eq(7.05)
+    end
+
+    it "uses the cache prices Helicone lists, also for a model this table does not know" do
+      allow(described_class).to receive(:dynamic_pricing_for)
+        .and_return({ input: 2.0, output: 8.0, prompt_cache_read: 0.2, prompt_cache_write: 2.5 })
+
+      expect(described_class.get_pricing("some-model-only-helicone-knows"))
+        .to include(cached_input: 0.2, cache_write: 2.5)
+    end
+
+    it "gives a Claude model its cache prices by the vendor's rule" do
+      allow(described_class).to receive(:dynamic_pricing_for).and_return(nil)
+
+      expect(described_class.get_pricing("claude-sonnet-4-6")).to include(cached_input: 0.3, cache_write: 3.75)
+    end
+  end
+
+  describe "a host that bills in another currency" do
+    before { RAAF::Usage::ExchangeRates.set("EUR", 1.10, as_of: Date.new(2026, 12, 1)) }
+    after { RAAF::Usage::ExchangeRates.reset! }
+
+    let(:usage) do
+      { input_tokens: 1_000_000, output_tokens: 1_000_000, input_tokens_details: { cached_tokens: 500_000 } }
+    end
+
+    it "gives the cost in dollars and the amount the host bills in its own currency" do
+      cost = described_class.calculate_cost(usage, model: "zai-org/GLM-5.3-Flash")
+
+      # In euros: 500k fresh at 0.10 + 500k cached at 0.025 + 1M out at 0.40 = 0.4625
+      expect(cost).to include(billed_total_cost: 0.4625, billed_currency: "EUR", currency: "USD")
+      expect(cost[:total_cost]).to eq(0.50875)
+    end
+
+    it "gives the cost in the currency asked for" do
+      cost = described_class.calculate_cost(usage, model: "zai-org/GLM-5.3-Flash", currency: "EUR")
+
+      expect(cost).to include(total_cost: 0.4625, currency: "EUR")
+    end
+
+    it "converts a dollar price to euros on request" do
+      cost = described_class.calculate_cost({ input_tokens: 1_000_000, output_tokens: 0 }, model: "gpt-4o",
+                                                                                           currency: "EUR")
+
+      expect(cost).to include(total_cost: 2.272727, billed_total_cost: 2.5, billed_currency: "USD")
+    end
+
+    it "prices the model in dollars for a caller that reads the price table" do
+      expect(described_class.get_pricing("zai-org/GLM-5.3-Flash")).to eq(
+        input: 0.11, cached_input: 0.0275, output: 0.44, currency: "USD", billed_currency: "EUR"
+      )
+    end
+
+    it "does not ask Helicone, which knows a model by name and not by host" do
+      allow(RAAF::Usage::PricingDataManager).to receive(:instance)
+
+      described_class.get_pricing("zai-org/GLM-5.3-Flash")
+
+      expect(RAAF::Usage::PricingDataManager).not_to have_received(:instance)
+    end
+
+    it "keeps totals in dollars across hosts" do
+      total = described_class.calculate_total_cost(
+        [{ input_tokens: 1_000_000, output_tokens: 0, provider_metadata: { model: "zai-org/GLM-5.3-Flash" } },
+         { input_tokens: 1_000_000, output_tokens: 0, provider_metadata: { model: "gpt-4o" } }]
+      )
+
+      expect(total).to include(total_cost: 2.61, currency: "USD")
+    end
+  end
+end
+
+RSpec.describe RAAF::Usage::ExchangeRates do
+  after { described_class.reset! }
+
+  it "starts with a euro rate and the day it was read" do
+    expect(described_class.usd_per("EUR")).to eq(1.09)
+    expect(described_class.as_of("EUR")).to eq(Date.new(2026, 11, 30))
+  end
+
+  it "converts through the dollar" do
+    described_class.set("EUR", 1.25)
+    described_class.set("GBP", 1.5)
+
+    expect(described_class.convert(10, from: "EUR", to: "USD")).to eq(12.5)
+    expect(described_class.convert(12.5, from: :usd, to: :eur)).to eq(10.0)
+    expect(described_class.convert(15, from: "GBP", to: "EUR")).to eq(18.0)
+    expect(described_class.convert(7, from: "EUR", to: "eur")).to eq(7.0)
+  end
+
+  it "refuses a currency it has no rate for" do
+    expect { described_class.usd_per("JPY") }.to raise_error(ArgumentError, /No exchange rate for JPY/)
+  end
+
+  it "refuses a rate that is not positive, and a rate for the dollar" do
+    expect { described_class.set("EUR", 0) }.to raise_error(ArgumentError, /must be positive/)
+    expect { described_class.set("USD", 1.1) }.to raise_error(ArgumentError, /dollar is the unit/)
   end
 end

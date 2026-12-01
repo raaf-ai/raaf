@@ -365,6 +365,39 @@ RAAF originally used the Chat Completions API format (`prompt_tokens`, `completi
 
 All 13 RAAF providers now use canonical field names exclusively.
 
+### Cached Input and Billing Currency
+
+**Cached input.** A provider that recognises the start of a prompt reads it
+from its cache and bills it at a fraction of the input price. RAAF carries the
+count from every provider to the cost:
+
+- Providers report it in `input_tokens_details.cached_tokens`, a part of
+  `input_tokens`. The Normalizer also reads the Chat Completions name
+  (`prompt_tokens_details`), and GeminiProvider reads `cachedContentTokenCount`.
+  Anthropic reports beside the input (`cache_read_input_tokens`,
+  `cache_creation_input_tokens`); both shapes are costed.
+- `CostCalculator::PRICING` entries carry `cached_input:`. Claude models get
+  theirs from `CACHE_PRICE_RULES` (read a tenth, write a quarter more). A model
+  without one pays the full input price for cached input.
+- The run writes `cached_input_tokens` on the agent span, `ActiveRecordProcessor`
+  copies it to the column of that name (migration 008 in raaf-rails), and
+  `SpanUsage` returns it as `cached:` and prices it.
+
+**Billing currency.** Costs are in dollars. A host that bills in another
+currency keeps its own prices in the table with `currency: "EUR"`, and
+`RAAF::Usage::ExchangeRates` converts at a fixed rate the application sets:
+
+```ruby
+RAAF::Usage::ExchangeRates.set("EUR", 1.09, as_of: Date.new(2026, 11, 30))
+
+cost = RAAF::Usage::CostCalculator.calculate_cost(usage, model: "zai-org/GLM-5.3-Flash")
+cost[:total_cost]        # dollars, safe to add to other costs
+cost[:billed_total_cost] # euros, the amount on the host's invoice
+cost[:billed_currency]   # "EUR"
+
+RAAF::Usage::CostCalculator.calculate_cost(usage, model: "gpt-4o", currency: "EUR")
+```
+
 ## Rate Limiting and Throttling - Quick Start
 
 **RAAF provides two complementary rate limiting mechanisms** to prevent API quota exhaustion:

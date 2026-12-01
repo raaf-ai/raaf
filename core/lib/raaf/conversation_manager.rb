@@ -97,6 +97,34 @@ module RAAF
         accumulated_usage[:input_tokens] += usage[:input_tokens] || usage[:prompt_tokens] || 0
         accumulated_usage[:output_tokens] += usage[:output_tokens] || usage[:completion_tokens] || 0
         accumulated_usage[:total_tokens] += usage[:total_tokens] || 0
+
+        accumulate_details(usage)
+      end
+
+      # The blocks that say what the totals are made of.
+      DETAIL_BLOCKS = %i[input_tokens_details output_tokens_details].freeze
+
+      ##
+      # Add up the detail blocks of a turn's usage: how much of the input the
+      # provider read from its cache, how much of the output was reasoning.
+      # Dropping them made every cached token cost the full input price
+      # further on. A block is only created when a turn has one.
+      #
+      # @param usage [Hash] One turn's usage
+      # @return [void]
+      #
+      def accumulate_details(usage)
+        DETAIL_BLOCKS.each do |block|
+          details = usage[block] || usage[block.to_s]
+          next unless details.respond_to?(:each_pair)
+
+          details.each_pair do |key, value|
+            next unless value.is_a?(Numeric)
+
+            accumulated_usage[block] ||= {}
+            accumulated_usage[block][key.to_sym] = accumulated_usage[block][key.to_sym].to_i + value
+          end
+        end
       end
 
       private

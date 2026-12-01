@@ -2,6 +2,7 @@
 
 require "date"
 require_relative "pricing_data_manager"
+require_relative "exchange_rates"
 
 module RAAF
 
@@ -11,20 +12,41 @@ module RAAF
     #
     # Pricing is per 1M tokens and updated as of January 2025.
     # Pass normalized usage hash with model identifier to calculate costs.
+    #
+    # Costs are in dollars unless a caller asks for another currency. A price
+    # entry may carry two things beside +input+ and +output+:
+    #
+    # - +currency+: the currency the host bills in, when that is not the
+    #   dollar. The entry's prices are then in that currency, as on the host's
+    #   own price list, and a cost in dollars is converted at the rate in
+    #   ExchangeRates. The amount in the host's currency is returned too, as
+    #   +billed_total_cost+, and that is the one an invoice shows.
+    # - +cached_input+: the price of input the host read from its prompt
+    #   cache. Without it, and without a rule for the vendor in
+    #   CACHE_PRICE_RULES, cached input costs the full input price.
+    #
+    # Cached input reaches a usage in one of two shapes, and both are costed.
+    # Most vendors (OpenAI, Gemini, and every host that follows the OpenAI
+    # format) count it inside +input_tokens+ and repeat it in
+    # +input_tokens_details.cached_tokens+. Anthropic reports it beside
+    # +input_tokens+, as +cache_read_input_tokens+ and
+    # +cache_creation_input_tokens+.
     class CostCalculator
 
-      # Pricing per 1M tokens (USD) - Updated January 2025
+      DEFAULT_CURRENCY = "USD"
+
+      # Pricing per 1M tokens, in dollars unless the entry names a currency
       PRICING = {
         # OpenAI
-        "gpt-4o" => { input: 2.50, output: 10.00 },
-        "gpt-4o-2024-11-20" => { input: 2.50, output: 10.00 },
-        "gpt-4o-2024-08-06" => { input: 2.50, output: 10.00 },
-        "gpt-4o-mini" => { input: 0.15, output: 0.60 },
-        "gpt-4o-mini-2024-07-18" => { input: 0.15, output: 0.60 },
-        "o1-preview" => { input: 15.00, output: 60.00 },
-        "o1-preview-2024-09-12" => { input: 15.00, output: 60.00 },
-        "o1-mini" => { input: 3.00, output: 12.00 },
-        "o1-mini-2024-09-12" => { input: 3.00, output: 12.00 },
+        "gpt-4o" => { input: 2.50, cached_input: 1.250, output: 10.00 },
+        "gpt-4o-2024-11-20" => { input: 2.50, cached_input: 1.250, output: 10.00 },
+        "gpt-4o-2024-08-06" => { input: 2.50, cached_input: 1.250, output: 10.00 },
+        "gpt-4o-mini" => { input: 0.15, cached_input: 0.075, output: 0.60 },
+        "gpt-4o-mini-2024-07-18" => { input: 0.15, cached_input: 0.075, output: 0.60 },
+        "o1-preview" => { input: 15.00, cached_input: 7.500, output: 60.00 },
+        "o1-preview-2024-09-12" => { input: 15.00, cached_input: 7.500, output: 60.00 },
+        "o1-mini" => { input: 3.00, cached_input: 1.500, output: 12.00 },
+        "o1-mini-2024-09-12" => { input: 3.00, cached_input: 1.500, output: 12.00 },
         "gpt-4-turbo" => { input: 10.00, output: 30.00 },
         "gpt-4-turbo-2024-04-09" => { input: 10.00, output: 30.00 },
         "gpt-4" => { input: 30.00, output: 60.00 },
@@ -87,19 +109,22 @@ module RAAF
         # Gemini 2.5 Pro is tiered on prompt size (1.25/10.00 up to 200k input
         # tokens, 2.50/15.00 above it); a flat table cannot express that, so the
         # common tier is used and long-prompt Pro calls read low.
+        # cached_input is the "context caching price": what input costs that
+        # Gemini read from its cache, which it does by itself from 2.5 on for a
+        # prompt that starts like an earlier one. Checked 2026-12-01.
         # Gemini 4 Argon, 3.6 and 3.8 Flash carry their launch price here;
         # PRICE_CHANGES holds what they cost after it. Checked 2026-11-04 against
         # https://aistudio.google.com/docs/pricing.
-        "gemini-4-argon" => { input: 2.00, output: 10.00 },
-        "gemini-3.8-flash" => { input: 0.75, output: 3.75 },
-        "gemini-3.6-flash" => { input: 0.75, output: 3.75 },
-        "gemini-3.5-flash-lite" => { input: 0.30, output: 2.50 },
-        "gemini-3.1-pro-preview" => { input: 2.00, output: 12.00 },
+        "gemini-4-argon" => { input: 2.00, cached_input: 0.05, output: 10.00 },
+        "gemini-3.8-flash" => { input: 0.75, cached_input: 0.075, output: 3.75 },
+        "gemini-3.6-flash" => { input: 0.75, cached_input: 0.075, output: 3.75 },
+        "gemini-3.5-flash-lite" => { input: 0.30, cached_input: 0.03, output: 2.50 },
+        "gemini-3.1-pro-preview" => { input: 2.00, cached_input: 0.20, output: 12.00 },
         "gemini-3.1-flash-lite" => { input: 0.25, output: 1.50 },
-        "gemini-3-flash-preview" => { input: 0.50, output: 3.00 },
-        "gemini-2.5-flash" => { input: 0.30, output: 2.50 },
-        "gemini-2.5-flash-lite" => { input: 0.10, output: 0.40 },
-        "gemini-2.5-pro" => { input: 1.25, output: 10.00 },
+        "gemini-3-flash-preview" => { input: 0.50, cached_input: 0.05, output: 3.00 },
+        "gemini-2.5-flash" => { input: 0.30, cached_input: 0.03, output: 2.50 },
+        "gemini-2.5-flash-lite" => { input: 0.10, cached_input: 0.01, output: 0.40 },
+        "gemini-2.5-pro" => { input: 1.25, cached_input: 0.125, output: 10.00 },
         "gemini-2.0-flash-exp" => { input: 0.00, output: 0.00 }, # Free during preview
         "gemini-exp-1206" => { input: 0.00, output: 0.00 }, # Free during preview
         "gemini-1.5-pro" => { input: 1.25, output: 5.00 },
@@ -162,6 +187,12 @@ module RAAF
         "glm-4.5-airx" => { input: 1.10, output: 4.50 },
         "glm-4.5-flash" => { input: 0.00, output: 0.00 },
 
+        # Hetzner Inference API, in euros as Hetzner bills them. Checked
+        # 2026-12-01 against https://www.hetzner.com/ai/inference-api
+        "zai-org/GLM-5.3-Flash" => { input: 0.10, cached_input: 0.025, output: 0.40, currency: "EUR" },
+        "zai-org/GLM-5.3" => { input: 0.63, cached_input: 0.158, output: 2.52, currency: "EUR" },
+        "Aleph-Alpha/Kolibri-1" => { input: 0.07, cached_input: 0.018, output: 0.28, currency: "EUR" },
+
         # Alibaba Qwen, international deployment, checked 2026-11-04 against
         # https://www.alibabacloud.com/help/en/model-studio/model-pricing. These are
         # the lowest prompt-size tier at list price, so long prompts read low.
@@ -195,19 +226,33 @@ module RAAF
       # from the +from+ day (UTC) onward; before it, the model's PRICING entry does.
       # Dated rather than edited by hand in January, because a forgotten edit
       # under-reports every call by half without anything failing.
-      GEMINI_3_FLASH_PRICE_CHANGE = { from: Date.new(2027, 1, 1), input: 1.50, output: 7.50 }.freeze
+      GEMINI_3_FLASH_PRICE_CHANGE = {
+        from: Date.new(2027, 1, 1), input: 1.50, cached_input: 0.15, output: 7.50
+      }.freeze
+      # What cached input costs as a share of the input price, for a vendor that
+      # prices its cache by one rule for every model. +read+ is input read from
+      # the cache, +write+ input written to it. Anthropic: a cache read costs a
+      # tenth of the input price and a five-minute cache write a quarter more.
+      # An entry with its own +cached_input+ does not use this.
+      CACHE_PRICE_RULES = {
+        /\Aclaude-/ => { read: 0.1, write: 1.25 }.freeze
+      }.freeze
+
       PRICE_CHANGES = {
-        "gemini-4-argon" => { from: Date.new(2026, 12, 1), input: 4.00, output: 20.00 }.freeze,
+        "gemini-4-argon" => { from: Date.new(2026, 12, 1), input: 4.00, cached_input: 0.10, output: 20.00 }.freeze,
         "gemini-3.8-flash" => GEMINI_3_FLASH_PRICE_CHANGE,
         "gemini-3.6-flash" => GEMINI_3_FLASH_PRICE_CHANGE
       }.freeze
 
       # Calculate cost for a single usage record
       #
-      # @param usage [Hash] Normalized usage hash with token counts
+      # @param usage [Hash] Normalized usage hash with token counts. Cached
+      #   input is read from +input_tokens_details.cached_tokens+ and counts as
+      #   part of +input_tokens+.
       # @param model [String] Model identifier for pricing lookup
       # @param at [Time, Date] When the usage happened, for a model whose price
       #   changes on a known date. Pass it when costing past usage.
+      # @param currency [String] The currency of the three cost fields
       # @return [Hash, nil] Cost breakdown or nil if pricing unavailable
       #
       # @example
@@ -218,26 +263,77 @@ module RAAF
       #     output_cost: 0.005,
       #     total_cost: 0.0075,
       #     currency: "USD",
+      #     billed_total_cost: 0.0075,
+      #     billed_currency: "USD",
       #     pricing_date: "2025-01"
       #   }
-      def self.calculate_cost(usage, model:, at: Time.now)
-        pricing = scheduled_pricing(model, at: at) || PRICING[model]
+      def self.calculate_cost(usage, model:, at: Time.now, currency: DEFAULT_CURRENCY)
+        pricing = native_pricing(model, at: at)
         return nil unless pricing
 
-        input_tokens = usage[:input_tokens] || 0
-        output_tokens = usage[:output_tokens] || 0
-
-        # Calculate per 1M tokens
-        input_cost = (input_tokens / 1_000_000.0) * pricing[:input]
-        output_cost = (output_tokens / 1_000_000.0) * pricing[:output]
+        billed_currency = pricing[:currency] || DEFAULT_CURRENCY
+        billed_input = input_cost(usage, pricing)
+        billed_output = ((usage[:output_tokens] || 0) / 1_000_000.0) * pricing[:output]
+        rate = ExchangeRates.convert(1, from: billed_currency, to: currency)
 
         {
-          input_cost: input_cost.round(6),
-          output_cost: output_cost.round(6),
-          total_cost: (input_cost + output_cost).round(6),
-          currency: "USD",
+          input_cost: (billed_input * rate).round(6),
+          output_cost: (billed_output * rate).round(6),
+          total_cost: ((billed_input + billed_output) * rate).round(6),
+          currency: currency.to_s.upcase,
+          billed_total_cost: (billed_input + billed_output).round(6),
+          billed_currency: billed_currency,
           pricing_date: "2025-01"
         }
+      end
+
+      # What the input of a usage costs at a price, in the price's own
+      # currency: fresh input at the input price, input read from the cache
+      # at the cache price, and input written to the cache at the write price
+      # where the vendor charges one.
+      #
+      # @param usage [Hash] Normalized usage hash
+      # @param pricing [Hash] A price entry, with +cached_input+ and
+      #   +cache_write+ where the model has them
+      # @return [Float]
+      def self.input_cost(usage, pricing)
+        input = usage[:input_tokens] || usage["input_tokens"] || 0
+        read_price = pricing[:cached_input] || pricing[:input]
+        inside = [cached_tokens(usage), input].min
+        beside = (usage[:cache_read_input_tokens] || usage["cache_read_input_tokens"]).to_i
+        written = (usage[:cache_creation_input_tokens] || usage["cache_creation_input_tokens"]).to_i
+
+        (((input - inside) / 1_000_000.0) * pricing[:input]) +
+          (((inside + beside) / 1_000_000.0) * read_price) +
+          ((written / 1_000_000.0) * (pricing[:cache_write] || pricing[:input]))
+      end
+
+      # Input tokens a usage counts inside its input and says came from the
+      # host's prompt cache.
+      #
+      # @param usage [Hash] Normalized usage hash
+      # @return [Integer]
+      def self.cached_tokens(usage)
+        details = usage[:input_tokens_details] || usage["input_tokens_details"]
+        return 0 unless details.respond_to?(:[])
+
+        (details[:cached_tokens] || details["cached_tokens"]).to_i
+      end
+
+      # A price entry with the cache prices its vendor's rule gives it, for an
+      # entry that names none itself.
+      #
+      # @param model [String] Model identifier
+      # @param pricing [Hash, nil] A price entry
+      # @return [Hash, nil]
+      def self.with_cache_prices(model, pricing)
+        return pricing if pricing.nil? || pricing.key?(:cached_input)
+
+        rule = CACHE_PRICE_RULES.find { |pattern, _| model.to_s.match?(pattern) }&.last
+        return pricing unless rule
+
+        pricing.merge(cached_input: (pricing[:input] * rule[:read]).round(6),
+                      cache_write: (pricing[:input] * rule[:write]).round(6))
       end
 
       # Calculate total cost across multiple usage records
@@ -311,17 +407,22 @@ module RAAF
         scheduled = scheduled_pricing(model, at: at)
         return scheduled if scheduled
 
+        # A price in a host's own currency is that host's price list. Helicone
+        # knows a model by name only, and the same model costs something else
+        # at every host.
+        return in_dollars(PRICING[model]) if host_price?(PRICING[model])
+
         dynamic_pricing = dynamic_pricing_for(model)
 
         if dynamic_pricing
           RAAF.logger.debug "Using dynamic pricing for #{model} from Helicone"
-          return dynamic_pricing
+          return with_table_cache_price(model, dynamic_pricing)
         end
 
         # Fall back to hardcoded PRICING constant
         if PRICING.key?(model)
           RAAF.logger.debug "Using hardcoded pricing for #{model} (Helicone data unavailable)"
-          return PRICING[model]
+          return in_dollars(with_cache_prices(model, PRICING[model]))
         end
 
         # Model not found in either source
@@ -339,7 +440,60 @@ module RAAF
         return nil unless change
 
         day = at.respond_to?(:getutc) ? at.getutc.to_date : at.to_date
-        day >= change[:from] ? change.slice(:input, :output) : PRICING[model]
+        day >= change[:from] ? change.slice(:input, :cached_input, :output) : in_dollars(PRICING[model])
+      end
+
+      # The price of a model as its host lists it, in the host's currency.
+      #
+      # @param model [String] Model identifier
+      # @param at [Time, Date] When the usage happened
+      # @return [Hash, nil] The price entry, or nil for an unknown model
+      def self.native_pricing(model, at: Time.now)
+        change = PRICE_CHANGES[model]
+        if change
+          day = at.respond_to?(:getutc) ? at.getutc.to_date : at.to_date
+          return change.slice(:input, :output, :cached_input, :currency) if day >= change[:from]
+        end
+
+        with_cache_prices(model, PRICING[model])
+      end
+
+      # A price entry with its prices in dollars. An entry that is in dollars
+      # already comes back as it is.
+      #
+      # @param pricing [Hash, nil] A price entry
+      # @return [Hash, nil]
+      def self.in_dollars(pricing)
+        return pricing if pricing.nil? || pricing[:currency].nil? || pricing[:currency] == DEFAULT_CURRENCY
+
+        rate = ExchangeRates.usd_per(pricing[:currency])
+        converted = pricing.slice(:input, :output, :cached_input, :cache_write)
+                           .transform_values { |price| (price * rate).round(6) }
+        converted.merge(currency: DEFAULT_CURRENCY, billed_currency: pricing[:currency])
+      end
+
+      # Whether an entry is one host's own price list.
+      def self.host_price?(pricing)
+        !pricing.nil? && pricing.key?(:currency)
+      end
+
+      # A price from Helicone with its cache prices under the names this
+      # class costs with. Helicone lists a cache price for some models
+      # (+prompt_cache_read+, +prompt_cache_write+) and those win. For a model
+      # it lists none for, the cache price this table knows is kept at the
+      # same share of the input price.
+      def self.with_table_cache_price(model, dynamic)
+        priced = dynamic.dup
+        priced[:cached_input] ||= dynamic[:prompt_cache_read] if dynamic[:prompt_cache_read]
+        priced[:cache_write] ||= dynamic[:prompt_cache_write] if dynamic[:prompt_cache_write]
+
+        table = with_cache_prices(model, PRICING[model])
+        return priced unless table && table[:input].to_f.positive?
+
+        input = dynamic[:input].to_f
+        priced[:cached_input] ||= (input * table[:cached_input] / table[:input]).round(6) if table[:cached_input]
+        priced[:cache_write] ||= (input * table[:cache_write] / table[:input]).round(6) if table[:cache_write]
+        priced
       end
 
       # Dynamic pricing from Helicone, or nil if that route cannot answer.
