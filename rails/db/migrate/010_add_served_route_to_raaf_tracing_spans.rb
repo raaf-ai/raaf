@@ -20,17 +20,35 @@
 # before this did not record who answered, and is priced by +agent_model+ as
 # it always was. A cost query groups by COALESCE(served_model, agent_model).
 class AddServedRouteToRAAFTracingSpans < ActiveRecord::Migration[7.0]
-  def change
-    add_column :raaf_tracing_spans, :served_provider, :string, limit: 100
-    add_column :raaf_tracing_spans, :served_model, :string, limit: 100
-    add_column :raaf_tracing_spans, :served_region, :string, limit: 100
-    add_column :raaf_tracing_spans, :failover, :boolean, default: false, null: false
-    # json, not jsonb, like the table's other JSON columns.
-    add_column :raaf_tracing_spans, :served_routes, :json
+  INDEX = "idx_raaf_tracing_spans_failover"
+
+  # json, not jsonb, for +served_routes+: like the table's other JSON columns.
+  COLUMNS = {
+    served_provider: [:string, { limit: 100 }],
+    served_model: [:string, { limit: 100 }],
+    served_region: [:string, { limit: 100 }],
+    failover: [:boolean, { default: false, null: false }],
+    served_routes: [:json, {}]
+  }.freeze
+
+  # A host that already has a column keeps it, so this can run on a table the
+  # application extended itself.
+  def up
+    COLUMNS.each do |column, (type, options)|
+      add_column :raaf_tracing_spans, column, type, **options unless column_exists?(:raaf_tracing_spans, column)
+    end
 
     # A failover is rare and is what someone goes looking for.
-    add_index :raaf_tracing_spans, :start_time,
-              name: "idx_raaf_tracing_spans_failover",
-              where: "failover"
+    return if index_exists?(:raaf_tracing_spans, :start_time, name: INDEX)
+
+    add_index :raaf_tracing_spans, :start_time, name: INDEX, where: "failover"
+  end
+
+  def down
+    remove_index :raaf_tracing_spans, name: INDEX if index_exists?(:raaf_tracing_spans, :start_time, name: INDEX)
+
+    COLUMNS.each_key do |column|
+      remove_column :raaf_tracing_spans, column if column_exists?(:raaf_tracing_spans, column)
+    end
   end
 end
