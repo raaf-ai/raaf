@@ -77,6 +77,19 @@ module RAAF
       MODEL_KEYS = ["agent.model", "llm.request.model", "llm.model", "model",
                     "decision.result.model", "decision.model"].freeze
 
+      # Who answered, for a span behind a FallbackProvider. +agent.model+ is
+      # the model the agent asked for; these say which provider and model gave
+      # the answer, which is what was billed. With turns answered by more than
+      # one route, SERVED_ROUTES_KEY holds every route with its own usage and
+      # the three above name the route that did the most.
+      SERVED_PROVIDER_KEY = "served_by.provider"
+      SERVED_MODEL_KEY = "served_by.model"
+      SERVED_REGION_KEY = "served_by.region"
+      SERVED_FAILOVER_KEY = "served_by.failover"
+      SERVED_ROUTES_KEY = "served_by.routes"
+      SERVED_KEYS = [SERVED_PROVIDER_KEY, SERVED_MODEL_KEY, SERVED_REGION_KEY,
+                     SERVED_FAILOVER_KEY, SERVED_ROUTES_KEY].freeze
+
       # Span kinds that buy nothing themselves. A job span brackets a run; the
       # spend belongs to the spans inside it, each of which reports its own.
       UNBILLED_KINDS = %w[job].freeze
@@ -125,7 +138,7 @@ module RAAF
       # inside it; it is small.
       BILLING_KEYS = (INPUT_KEYS + OUTPUT_KEYS + TOTAL_KEYS + CACHED_KEYS +
                       CACHE_READ_KEYS + CACHE_WRITE_KEYS + MODEL_KEYS +
-                      FEE_CENT_KEYS + PROVIDER_KEYS +
+                      FEE_CENT_KEYS + PROVIDER_KEYS + SERVED_KEYS +
                       [COMPONENT_TYPE_KEY, COMPONENT_NAME_KEY, "usage"]).uniq.freeze
 
       class << self
@@ -136,8 +149,14 @@ module RAAF
         # @return [Hash] +{ input:, output:, total:, model: }+, nil where absent,
         #   +cached:+ when the provider read part of the input from its cache,
         #   and +cache_read:+ / +cache_write:+ when it counted cached input
-        #   beside the input
+        #   beside the input. For a span behind a FallbackProvider +model:+ is
+        #   the model that answered, and the hash also carries +provider:+,
+        #   +region:+ where there is one, +requested_model:+ when the agent
+        #   asked for another, +failover: true+ when an earlier route gave up,
+        #   and +routes:+ when more than one route answered.
         def from_attributes(attributes)
+          served = served_from(attributes)
+
           {
             input: token(attributes, INPUT_KEYS, :input),
             output: token(attributes, OUTPUT_KEYS, :output),
@@ -145,6 +164,7 @@ module RAAF
             model: model(attributes)
           }.merge(cached_part(cached_tokens(attributes)))
             .merge(beside_part(beside_tokens(attributes, CACHE_READ_KEYS), beside_tokens(attributes, CACHE_WRITE_KEYS)))
+            .then { |usage| with_served(usage, served) }
         end
 
         # Token usage and model for a span, preferring the native columns.
@@ -159,11 +179,14 @@ module RAAF
         def for_span(span)
           payload = from_attributes(attributes_of(span))
 
+          requested = clean_model(column(span, :agent_model)) || payload[:requested_model] || payload[:model]
+
           { input: token_column(span, :input_tokens) || payload[:input],
             output: token_column(span, :output_tokens) || payload[:output],
             total: token_column(span, :total_tokens) || payload[:total],
-            model: clean_model(column(span, :agent_model)) || payload[:model] }
+            model: requested }
             .merge(cache_parts_for(span, payload))
+            .then { |usage| with_served(usage, served_for(span, payload)) }
         end
 
         # Total tokens a span consumed, however it recorded them.
@@ -237,6 +260,8 @@ module RAAF
         # @return [Hash, nil] +{ input_cost:, output_cost:, total_cost: }+, or
         #   nil with no usage or no pricing for the model
         def cost_breakdown(usage, at = Time.now)
+          return routes_cost_breakdown(usage[:routes], at) if usage[:routes]
+
           model = usage[:model]
           return nil unless model
           return nil unless total_tokens(usage)
@@ -375,6 +400,8 @@ module RAAF
         # @param usage [Hash] Result of {for_span} or {from_attributes}
         # @return [Boolean]
         def priced?(usage)
+          return usage[:routes].all? { |route| priced?(route) } if usage[:routes]
+
           model = usage[:model]
           return false unless model
 
@@ -483,6 +510,78 @@ module RAAF
         # cached input reads as it always did.
         def cached_part(cached)
           cached.to_i.positive? ? { cached: cached } : {}
+        end
+
+        # The cost of a span whose turns were answered by more than one
+        # route: each route's usage at the price of its own model. One route
+        # without a price leaves the whole span without one, because a sum
+        # that leaves a part out is not what the span cost.
+        def routes_cost_breakdown(routes, at)
+          parts = routes.map { |route| cost_breakdown(route, at) }
+          return nil if parts.empty? || parts.any?(&:nil?)
+
+          %i[input_cost output_cost total_cost].to_h { |key| [key, parts.sum { |part| part[key] }.round(6)] }
+        end
+
+        # What an attributes payload says about who answered.
+        def served_from(attributes)
+          { provider: present_string(lookup(attributes, SERVED_PROVIDER_KEY)),
+            model: clean_model(lookup(attributes, SERVED_MODEL_KEY)),
+            region: present_string(lookup(attributes, SERVED_REGION_KEY)),
+            failover: lookup(attributes, SERVED_FAILOVER_KEY),
+            routes: lookup(attributes, SERVED_ROUTES_KEY) }
+        end
+
+        # The same for a span, each part from its column where the table has
+        # one and the span filled it.
+        def served_for(span, payload_usage)
+          payload = served_from(attributes_of(span))
+
+          { provider: present_string(column(span, :served_provider)) || payload[:provider] || payload_usage[:provider],
+            model: clean_model(column(span, :served_model)) || payload[:model],
+            region: present_string(column(span, :served_region)) || payload[:region],
+            failover: column(span, :failover) || payload[:failover],
+            routes: column(span, :served_routes) || payload[:routes] }
+        end
+
+        # A usage with who answered laid over it. Without a served model the
+        # usage comes back as it was, so a span no FallbackProvider touched
+        # reads as it always did.
+        def with_served(usage, served)
+          return usage unless served[:model]
+
+          requested = usage[:model]
+          routes = route_usages(served[:routes])
+          extra = { requested_model: (requested unless requested == served[:model]),
+                    provider: served[:provider],
+                    region: served[:region],
+                    failover: (true if [true, "true"].include?(served[:failover])),
+                    routes: (routes if routes.size > 1) }
+
+          usage.merge(model: served[:model]).merge(extra.compact)
+        end
+
+        # The routes of a span as usages {cost_breakdown} can price.
+        def route_usages(routes)
+          return [] unless routes.is_a?(Array)
+
+          routes.grep(Hash).map { |route| route_usage(route) }
+        end
+
+        def route_usage(route)
+          count = ->(key) { to_token(lookup(route, key)) }
+          name = ->(key) { present_string(lookup(route, key)) }
+
+          { input: count["input_tokens"], output: count["output_tokens"], total: count["total_tokens"],
+            model: clean_model(lookup(route, "model")), provider: name["provider"], region: name["region"] }
+            .compact
+            .merge(cached_part(count["cached_input_tokens"]))
+            .merge(beside_part(count["cache_read_input_tokens"], count["cache_creation_input_tokens"]))
+        end
+
+        def present_string(value)
+          str = value.to_s.strip
+          str.empty? ? nil : str.slice(0, 100)
         end
 
         # The cache counts of a span, each from its column where the table

@@ -392,6 +392,27 @@ count from every provider to the cost:
   for Claude). They are not part of `input_tokens`, so they count toward a
   span having usage at all.
 
+**Who answered.** Behind a `RAAF::Models::FallbackProvider` the model the agent
+names is not always the model that answers, and the turns of one run can be
+answered by different routes. The cost follows the answer:
+
+- The provider puts `"served_by"` on each answer. `StandardApiStrategy` and
+  `TurnExecutor` hand it on with the turn, and `Usage::Accumulator.add_route`
+  keeps one entry per route in `result.usage[:served_by]`: provider, model,
+  region, `failover`, `turns` and that route's own token and cache counts.
+- `CostCalculator.calculate_cost(usage, model:)` prices a usage that has
+  `:served_by` route by route and ignores `model:`. One route without a price
+  makes the whole cost nil.
+- `RunExecutor#populate_span_usage` writes `served_by.provider`,
+  `served_by.model`, `served_by.region` (the route that used the most tokens)
+  and `served_by.failover` on the agent span, plus `served_by.routes` when more
+  than one route answered. `agent.model` stays the model that was asked for.
+- `ActiveRecordProcessor` copies them to `served_provider`, `served_model`,
+  `served_region`, `failover` and `served_routes` (migration 010 in raaf-rails).
+  `SpanUsage.for_span` then returns the answering model as `model:`, with
+  `requested_model:`, `provider:`, `region:`, `failover: true` and `routes:`
+  where they apply, and `cost_breakdown` prices `routes:` one by one.
+
 **Billing currency.** Costs are in dollars. A host that bills in another
 currency keeps its own prices in the table with `currency: "EUR"`, and
 `RAAF::Usage::ExchangeRates` converts at a fixed rate the application sets:

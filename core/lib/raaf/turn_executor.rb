@@ -118,6 +118,7 @@ module RAAF
           usage: usage,
           should_continue: should_continue
         }
+        turn_result[:served_by] = result[:served_by] if result[:served_by]
 
         # Post-turn hook via executor
         executor.after_turn(conversation, current_agent, context_wrapper, turns, turn_result)

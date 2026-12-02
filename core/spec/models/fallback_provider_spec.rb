@@ -216,4 +216,15 @@ RSpec.describe RAAF::Models::FallbackProvider do
 
     expect([primary.http_timeout, secondary.http_timeout]).to eq([45, 45])
   end
+
+  it "says which region answered, for a provider that has one" do
+    regional = provider_class.new("Second")
+    regional.define_singleton_method(:provider_region) { "eu" }
+    fallback = described_class.new(routes: [{ provider: regional, model: "model-two" }])
+
+    answer = fallback.chat_completion(messages: messages, model: "model")
+
+    expect(answer["served_by"]).to eq("provider" => "Second", "model" => "model-two", "failover" => false,
+                                      "region" => "eu")
+  end
 end

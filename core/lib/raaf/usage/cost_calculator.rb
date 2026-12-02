@@ -275,6 +275,9 @@ module RAAF
       #     pricing_date: "2025-01"
       #   }
       def self.calculate_cost(usage, model:, at: Time.now, currency: DEFAULT_CURRENCY)
+        routes = usage[:served_by] || usage["served_by"]
+        return calculate_route_costs(routes, at: at, currency: currency) if routes.is_a?(Array) && routes.any?
+
         pricing = native_pricing(model, at: at)
         return nil unless pricing
 
@@ -292,6 +295,43 @@ module RAAF
           billed_currency: billed_currency,
           pricing_date: "2025-01"
         }
+      end
+
+      # The cost of a run whose turns were answered by the routes of a
+      # FallbackProvider, each route at the price of its own model. The model
+      # the agent asked for plays no part: it is not what was billed.
+      #
+      # @param routes [Array<Hash>] The +:served_by+ of a run's usage, as
+      #   Accumulator.add_route keeps it
+      # @param at [Time, Date] When the usage happened
+      # @param currency [String] The currency of the three cost fields
+      # @return [Hash, nil] As calculate_cost, or nil when a route has no
+      #   price: part of a cost is not a cost
+      def self.calculate_route_costs(routes, at: Time.now, currency: DEFAULT_CURRENCY)
+        costs = routes.map do |route|
+          calculate_cost(route_usage(route), model: (route[:model] || route["model"]).to_s, at: at, currency: currency)
+        end
+        return nil if costs.any?(&:nil?)
+
+        billed = costs.map { |cost| cost[:billed_currency] }.uniq
+        summed = %i[input_cost output_cost total_cost].to_h { |key| [key, costs.sum { |cost| cost[key] }.round(6)] }
+        # Routes that bill in one currency add up to an amount on one invoice.
+        # Routes that do not have no such amount, only the converted one.
+        one_invoice = billed.size == 1
+        summed.merge(
+          currency: currency.to_s.upcase,
+          billed_total_cost: one_invoice ? costs.sum { |cost| cost[:billed_total_cost] }.round(6) : summed[:total_cost],
+          billed_currency: one_invoice ? billed.first : currency.to_s.upcase,
+          pricing_date: costs.first[:pricing_date]
+        )
+      end
+
+      # One route's entry as a usage calculate_cost can price.
+      def self.route_usage(route)
+        usage = route.to_h.transform_keys(&:to_sym).except(:served_by)
+        cached = usage[:cached_input_tokens].to_i
+        usage[:input_tokens_details] = { cached_tokens: cached } if cached.positive?
+        usage
       end
 
       # What the input of a usage costs at a price, in the price's own

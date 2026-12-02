@@ -1754,8 +1754,13 @@ entity_classifier:
   provider's own five.
 - A route that failed for a reason that outlasts one request is skipped for
   `cooldown` seconds (default 60) by every FallbackProvider in the process.
-- The answer carries `"served_by"` (provider, model, failover). Set
+- The answer carries `"served_by"` (provider, model, failover, and `region` for
+  a provider that implements `provider_region`, as `MistralProvider` does). Set
   `RAAF::Models::FallbackProvider.on_failover` to count or alert.
+- The run keeps the usage of each route apart in `result.usage[:served_by]`,
+  the agent span records who answered (`served_by.*`), and the cost is counted
+  at the price of the model that answered, turn by turn. See "Who Answered" in
+  `core/CLAUDE.md`.
 - A stream that has sent a chunk is not handed over.
 - A fallback whose provider cannot be built (no API key) is left out with a warning.
 

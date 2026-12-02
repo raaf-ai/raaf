@@ -2717,13 +2717,18 @@ module RAAF
         # Fire DSL hook: on_tokens_counted - After token counting
         if run_result.respond_to?(:usage) && run_result.usage
           usage = run_result.usage
-          fire_dsl_hook(:on_tokens_counted, {
-                          input_tokens: usage[:input_tokens] || usage["input_tokens"],
-                          output_tokens: usage[:output_tokens] || usage["output_tokens"],
-                          total_tokens: usage[:total_tokens] || usage["total_tokens"],
-                          estimated_cost: calculate_estimated_cost(usage, openai_agent.model),
-                          model: openai_agent.model
-                        })
+          counted = {
+            input_tokens: usage[:input_tokens] || usage["input_tokens"],
+            output_tokens: usage[:output_tokens] || usage["output_tokens"],
+            total_tokens: usage[:total_tokens] || usage["total_tokens"],
+            estimated_cost: calculate_estimated_cost(usage, openai_agent.model),
+            model: openai_agent.model
+          }
+          # Behind a fallback another route may have answered; the cost above
+          # is then already counted at that route's price.
+          served_by = usage[:served_by] || usage["served_by"]
+          counted[:served_by] = served_by if served_by
+          fire_dsl_hook(:on_tokens_counted, counted)
         end
 
         # Transform result to expected DSL format

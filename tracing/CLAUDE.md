@@ -111,6 +111,15 @@ recorded them:
   Columns `cache_read_input_tokens` and `cache_creation_input_tokens`
   (raaf-rails migration 009). Each is charged at its own price.
 
+- `provider:`, `region:`, `requested_model:`, `failover: true`, `routes:` for a
+  span behind a `FallbackProvider`. `model:` is then the model that answered
+  (`served_by.model`), not `agent.model`, and that is the one the cost is
+  counted with. `routes:` is there when the span's turns were answered by more
+  than one route; `cost_breakdown` prices each route's usage at its own model
+  and returns nil if one of them has no price. Columns `served_provider`,
+  `served_model`, `served_region`, `failover`, `served_routes` (raaf-rails
+  migration 010); `agent_model` stays the model the agent asked for.
+
 `ActiveRecordProcessor.token_columns_from` copies what `SpanUsage` resolves
 into the native columns, and only into columns the host's table has.
 

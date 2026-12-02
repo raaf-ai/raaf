@@ -131,4 +131,16 @@ RSpec.describe RAAF::DSL::Agent, "provider and fallbacks" do
       expect(provider_of(agent_class)).to be_a(RAAF::Models::GeminiProvider)
     end
   end
+
+  describe "the estimated cost of a run another route answered" do
+    before { allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil) }
+
+    it "is counted at the price of the model that answered, not the one the agent names" do
+      usage = { input_tokens: 1_000_000, output_tokens: 0, total_tokens: 1_000_000,
+                served_by: [{ provider: "OpenAI", model: "gpt-4o-mini", failover: true, turns: 1,
+                              input_tokens: 1_000_000, output_tokens: 0, total_tokens: 1_000_000 }] }
+
+      expect(agent_class.new.send(:calculate_estimated_cost, usage, "gpt-4o")).to eq(0.15)
+    end
+  end
 end

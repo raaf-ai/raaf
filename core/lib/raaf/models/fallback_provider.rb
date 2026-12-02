@@ -35,9 +35,13 @@ module RAAF
     #
     # == Knowing who answered
     #
-    # The answer carries `"served_by"` with the provider, the model and whether
-    # an earlier route failed. `FallbackProvider.on_failover` is called for
-    # every route that is given up on, for counting and alerting.
+    # The answer carries `"served_by"` with the provider, the model, whether
+    # an earlier route failed and, for a provider that has regions, the
+    # region. The run keeps each route's usage apart (Usage::Accumulator),
+    # writes who answered on the agent span as `served_by.*`, and the cost is
+    # counted at the price of the model that answered, turn by turn.
+    # `FallbackProvider.on_failover` is called for every route that is given
+    # up on, for counting and alerting.
     #
     # @example
     #   provider = RAAF::Models::FallbackProvider.new(
@@ -245,6 +249,8 @@ module RAAF
           "model" => route.model || requested_model,
           "failover" => failures.positive?
         }
+        region = route.provider.provider_region if route.provider.respond_to?(:provider_region)
+        response[key]["region"] = region.to_s if region
         response
       end
 

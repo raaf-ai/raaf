@@ -37,6 +37,12 @@ RSpec.describe RAAF::Models::MistralProvider do
       expect(custom.instance_variable_get(:@api_base)).to eq("https://proxy.example/v1")
     end
 
+    it "says which region it is on, because the region decides the price" do
+      expect(provider.provider_region).to eq("eu")
+      expect(described_class.new(api_key: "test-key", region: :global).provider_region).to eq("global")
+      expect(described_class.new(api_key: "test-key", api_base: "https://proxy.example/v1").provider_region).to be_nil
+    end
+
     it "refuses a region Mistral does not have" do
       expect { described_class.new(api_key: "test-key", region: :asia) }
         .to raise_error(ArgumentError, /Unknown Mistral region: asia/)

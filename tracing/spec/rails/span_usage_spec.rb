@@ -434,4 +434,76 @@ RSpec.describe RAAF::Tracing::SpanUsage do
       expect(described_class::BILLING_KEYS).to include("cached_input_tokens")
     end
   end
+
+  describe "a span answered by another route than the agent asked for" do
+    before do
+      allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil)
+      described_class.reset_pricing_cache!
+    end
+
+    let(:attributes) do
+      { "agent.model" => "gpt-4o", "input_tokens" => 1_000_000, "output_tokens" => 0, "total_tokens" => 1_000_000,
+        "served_by.provider" => "OpenAI", "served_by.model" => "gpt-4o-mini", "served_by.failover" => true }
+    end
+
+    it "reports the model that answered, the one that was asked for, and that it was a failover" do
+      expect(described_class.from_attributes(attributes)).to include(
+        model: "gpt-4o-mini", requested_model: "gpt-4o", provider: "OpenAI", failover: true
+      )
+    end
+
+    it "costs the span at the price of the model that answered" do
+      expect(described_class.cost(described_class.from_attributes(attributes))).to eq(0.15)
+    end
+
+    it "files the spend under the model that answered" do
+      expect(described_class.billed_as(span(attributes: attributes))).to eq("gpt-4o-mini")
+    end
+
+    it "does not call a span a failover when the first route answered" do
+      usage = described_class.from_attributes(attributes.merge("served_by.failover" => false))
+
+      expect(usage).not_to have_key(:failover)
+    end
+
+    it "costs every route at its own price when more than one answered" do
+      mixed = attributes.merge(
+        "input_tokens" => 2_000_000, "total_tokens" => 2_000_000,
+        "served_by.routes" => [
+          { "provider" => "OpenAI", "model" => "gpt-4o", "failover" => false,
+            "input_tokens" => 1_000_000, "output_tokens" => 0, "total_tokens" => 1_000_000 },
+          { "provider" => "OpenAI", "model" => "gpt-4o-mini", "failover" => true,
+            "input_tokens" => 1_000_000, "output_tokens" => 0, "total_tokens" => 1_000_000 }
+        ]
+      )
+
+      # 2.50 + 0.15; the last route alone would say 0.30, the agent's model 5.00.
+      expect(described_class.cost(described_class.from_attributes(mixed))).to eq(2.65)
+    end
+
+    it "has no cost when one of the routes has no price" do
+      mixed = attributes.merge("served_by.routes" => [
+                                 { "model" => "gpt-4o", "input_tokens" => 10, "output_tokens" => 1 },
+                                 { "model" => "a-model-nobody-priced", "input_tokens" => 10, "output_tokens" => 1 }
+                               ])
+
+      expect(described_class.cost(described_class.from_attributes(mixed))).to be_nil
+    end
+
+    it "prefers the native columns" do
+      record = Struct.new(:span_attributes, :input_tokens, :output_tokens, :total_tokens, :agent_model,
+                          :served_provider, :served_model, :served_region, :failover, :served_routes)
+                     .new({}, 1_000_000, 0, 1_000_000, "gpt-4o", "OpenAI", "gpt-4o-mini", "eu", true, nil)
+
+      expect(described_class.for_span(record)).to include(
+        model: "gpt-4o-mini", requested_model: "gpt-4o", provider: "OpenAI", region: "eu", failover: true
+      )
+    end
+
+    it "asks for the keys it reads" do
+      expect(described_class::BILLING_KEYS).to include(
+        "served_by.provider", "served_by.model", "served_by.region", "served_by.failover", "served_by.routes"
+      )
+    end
+  end
 end

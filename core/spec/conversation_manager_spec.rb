@@ -257,6 +257,34 @@ RSpec.describe RAAF::Execution::ConversationManager do
   end
 
   describe "#accumulate_usage" do
+    it "keeps the usage of each route that answered apart" do
+      conversation_manager.accumulate_usage(
+        { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+        served_by: { "provider" => "Hetzner", "model" => "zai-org/GLM-5.3-Flash", "failover" => false }
+      )
+      conversation_manager.accumulate_usage(
+        { input_tokens: 300, output_tokens: 30, total_tokens: 330 },
+        served_by: { "provider" => "Mistral", "model" => "zai-glm-5-3-flash", "failover" => true }
+      )
+
+      expect(conversation_manager.accumulated_usage).to include(input_tokens: 400, total_tokens: 450)
+      expect(conversation_manager.accumulated_usage[:served_by]).to contain_exactly(
+        a_hash_including(provider: "Hetzner", input_tokens: 100, failover: false),
+        a_hash_including(provider: "Mistral", input_tokens: 300, failover: true)
+      )
+    end
+
+    it "takes who answered from the turn result" do
+      conversation_manager.send(
+        :process_turn_result,
+        { message: nil, usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 },
+          served_by: { "provider" => "Mistral", "model" => "zai-glm-5-3-flash", "failover" => true } },
+        [], nil
+      )
+
+      expect(conversation_manager.accumulated_usage[:served_by].first).to include(provider: "Mistral", turns: 1)
+    end
+
     it "adds up the cache counts Anthropic reports beside the input" do
       conversation_manager.accumulate_usage(
         { input_tokens: 100, output_tokens: 20, total_tokens: 120, cache_creation_input_tokens: 5000 }

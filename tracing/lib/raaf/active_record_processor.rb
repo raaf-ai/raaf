@@ -178,7 +178,8 @@ module RAAF
       # @return [Hash] Subset of
       #   { input_tokens:, output_tokens:, total_tokens:, cached_input_tokens:,
       #     cache_read_input_tokens:, cache_creation_input_tokens:,
-      #     agent_model:, call_fee_cents: }
+      #     agent_model:, call_fee_cents:, served_provider:, served_model:,
+      #     served_region:, failover:, served_routes: }
       def self.token_columns_from(attributes)
         usage = ::RAAF::Tracing::SpanUsage.from_attributes(attributes)
 
@@ -188,8 +189,29 @@ module RAAF
           cached_input_tokens: usage[:cached],
           cache_read_input_tokens: usage[:cache_read],
           cache_creation_input_tokens: usage[:cache_write],
-          agent_model: usage[:model],
-          call_fee_cents: ::RAAF::Tracing::SpanUsage.fee_cents_from(attributes) }.compact
+          agent_model: usage[:requested_model] || usage[:model],
+          call_fee_cents: ::RAAF::Tracing::SpanUsage.fee_cents_from(attributes) }
+          .merge(served_columns_from(attributes, usage)).compact
+      end
+
+      # Who answered, for a span behind a FallbackProvider: the provider, the
+      # model and the region that gave the answer, whether an earlier route
+      # gave up first, and every route with its own usage when more than one
+      # answered. +agent_model+ stays the model the agent asked for.
+      #
+      # @param attributes [Hash, nil] Sanitized span attributes
+      # @param usage [Hash] What SpanUsage read from them
+      # @return [Hash] Empty for a span no provider said this about
+      def self.served_columns_from(attributes, usage)
+        return {} unless attributes.is_a?(Hash) && usage[:provider]
+
+        routes = attributes[::RAAF::Tracing::SpanUsage::SERVED_ROUTES_KEY]
+
+        { served_provider: usage[:provider],
+          served_model: usage[:model],
+          served_region: usage[:region],
+          failover: usage[:failover] == true,
+          served_routes: (routes if usage[:routes]) }
       end
 
       # +token_columns_from+ narrowed to the columns the span table actually

@@ -202,11 +202,17 @@ module RAAF
         message = extract_message_from_response(response)
         usage = extract_usage_from_response(response)
 
-        {
+        result = {
           message: message,
           usage: usage,
           response: response
         }
+
+        # A FallbackProvider says which route answered. The turn carries it
+        # on, so the run can cost each turn at the price of its own model.
+        served_by = response[:served_by] || response["served_by"] if response.is_a?(Hash)
+        result[:served_by] = served_by if served_by
+        result
       end
 
       private

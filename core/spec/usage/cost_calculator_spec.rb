@@ -647,6 +647,39 @@ RSpec.describe RAAF::Usage::CostCalculator do
       expect(total).to include(total_cost: 2.61, currency: "USD")
     end
   end
+
+  describe "a run answered by more than one route" do
+    before { allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil) }
+
+    let(:usage) do
+      { input_tokens: 2_000_000, output_tokens: 0, total_tokens: 2_000_000,
+        served_by: [
+          { provider: "OpenAI", model: "gpt-4o", failover: false, turns: 1, input_tokens: 1_000_000, output_tokens: 0 },
+          { provider: "OpenAI", model: "gpt-4o-mini", failover: true, turns: 1, input_tokens: 1_000_000, output_tokens: 0 }
+        ] }
+    end
+
+    it "costs each turn at the price of the model that answered it" do
+      cost = described_class.calculate_cost(usage, model: "gpt-4o")
+
+      # 1M at 2.50 plus 1M at 0.15; the agent's model alone would say 5.00.
+      expect(cost[:total_cost]).to eq(2.65)
+    end
+
+    it "costs a single route at its model, not at the one the agent asked for" do
+      one = { input_tokens: 1_000_000, output_tokens: 0,
+              served_by: [{ provider: "OpenAI", model: "gpt-4o-mini", failover: true, turns: 1,
+                            input_tokens: 1_000_000, output_tokens: 0 }] }
+
+      expect(described_class.calculate_cost(one, model: "gpt-4o")[:total_cost]).to eq(0.15)
+    end
+
+    it "has no cost when one of the routes has no price" do
+      usage[:served_by].last[:model] = "a-model-nobody-priced"
+
+      expect(described_class.calculate_cost(usage, model: "gpt-4o")).to be_nil
+    end
+  end
 end
 
 RSpec.describe RAAF::Usage::ExchangeRates do

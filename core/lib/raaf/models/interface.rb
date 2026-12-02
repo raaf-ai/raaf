@@ -156,6 +156,16 @@ module RAAF
       end
 
       ##
+      # The region this provider's endpoint is in, for a provider that has
+      # more than one and prices them differently
+      #
+      # @return [String, nil] For example "eu"; nil for a provider without regions
+      #
+      def provider_region
+        nil
+      end
+
+      ##
       # Default implementation of responses_completion with automatic retry
       #
       # This method provides automatic Responses API compatibility for any

@@ -101,6 +101,16 @@ module RAAF
       end
 
       ##
+      # The region of the endpoint in use, which decides the price: the EU
+      # endpoint costs 10% more than the global one.
+      #
+      # @return [String, nil] "eu", "us" or "global"; nil for an endpoint that is none of Mistral's own
+      #
+      def provider_region
+        REGIONS.key(@api_base.to_s.chomp("/"))&.to_s
+      end
+
+      ##
       # Gateway providers accept any model id from the remote catalogue.
       #
       # @param model [String] Model id

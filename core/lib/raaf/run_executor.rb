@@ -386,6 +386,37 @@ module RAAF
         count = (result.usage[key] || result.usage[key.to_s]).to_i
         span[:attributes][key] = count if count.positive?
       end
+
+      populate_span_served_by(span, result.usage)
+    end
+
+    ##
+    # Write who answered on the span, when the provider said so
+    #
+    # The span's +agent.model+ is the model the agent asked for. Behind a
+    # FallbackProvider another provider and model may have answered, at
+    # another price. The route that did the most is written as
+    # +served_by.provider+, +served_by.model+ and +served_by.region+, with
+    # +served_by.failover+ saying whether any turn was answered after an
+    # earlier route gave up. When more than one route answered, every route is
+    # written with its own usage under +served_by.routes+, because one model
+    # cannot price turns that were answered by two.
+    #
+    # @param span [Hash] The agent span
+    # @param usage [Hash] The run's accumulated usage
+    # @return [void]
+    #
+    def populate_span_served_by(span, usage)
+      routes = usage[:served_by] || usage["served_by"]
+      primary = Usage::Accumulator.primary_route(usage)
+      return unless primary
+
+      attributes = span[:attributes]
+      attributes[:"served_by.provider"] = primary[:provider] if primary[:provider]
+      attributes[:"served_by.model"] = primary[:model] if primary[:model]
+      attributes[:"served_by.region"] = primary[:region] if primary[:region]
+      attributes[:"served_by.failover"] = routes.any? { |route| route[:failover] }
+      attributes[:"served_by.routes"] = routes.map { |route| route.transform_keys(&:to_s) } if routes.size > 1
     end
 
     ##

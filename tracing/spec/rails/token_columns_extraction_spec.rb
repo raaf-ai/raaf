@@ -111,4 +111,35 @@ RSpec.describe RAAF::Tracing::ActiveRecordProcessor, ".token_columns_from" do
       expect(cols).to eq({})
     end
   end
+
+  context "with a span another route answered" do
+    let(:routes) do
+      [{ "provider" => "Hetzner", "model" => "zai-org/GLM-5.3-Flash", "input_tokens" => 100, "output_tokens" => 20 },
+       { "provider" => "Mistral", "model" => "zai-glm-5-3-flash", "input_tokens" => 300, "output_tokens" => 30 }]
+    end
+    let(:attributes) do
+      { "agent.model" => "zai-org/GLM-5.3-Flash", "input_tokens" => 400, "output_tokens" => 50, "total_tokens" => 450,
+        "served_by.provider" => "Mistral", "served_by.model" => "zai-glm-5-3-flash", "served_by.region" => "eu",
+        "served_by.failover" => true, "served_by.routes" => routes }
+    end
+
+    it "keeps the agent's model and adds who answered" do
+      expect(cols).to include(
+        agent_model: "zai-org/GLM-5.3-Flash", served_provider: "Mistral", served_model: "zai-glm-5-3-flash",
+        served_region: "eu", failover: true, served_routes: routes
+      )
+    end
+  end
+
+  context "with a span the first route answered" do
+    let(:attributes) do
+      { "agent.model" => "gpt-4o", "input_tokens" => 4, "output_tokens" => 5, "total_tokens" => 9,
+        "served_by.provider" => "OpenAI", "served_by.model" => "gpt-4o", "served_by.failover" => false }
+    end
+
+    it "records that there was no failover" do
+      expect(cols).to include(served_provider: "OpenAI", served_model: "gpt-4o", failover: false)
+      expect(cols).not_to have_key(:served_routes)
+    end
+  end
 end

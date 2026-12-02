@@ -90,8 +90,11 @@ module RAAF
       # Accumulate usage statistics
       #
       # @param usage [Hash, nil] Usage data to accumulate
+      # @param served_by [Hash, nil] Who answered the turn, when the provider
+      #   said so (a FallbackProvider does). Kept per route, because the turns
+      #   of one run can be answered by models with different prices.
       #
-      def accumulate_usage(usage)
+      def accumulate_usage(usage, served_by: nil)
         return unless usage
 
         accumulated_usage[:input_tokens] += usage[:input_tokens] || usage[:prompt_tokens] || 0
@@ -100,6 +103,7 @@ module RAAF
 
         accumulate_details(usage)
         Usage::Accumulator.add_beside_input(accumulated_usage, usage)
+        Usage::Accumulator.add_route(accumulated_usage, usage, served_by)
       end
 
       # The blocks that say what the totals are made of.
@@ -202,7 +206,7 @@ module RAAF
         usage = result[:usage]
 
         # Accumulate usage
-        accumulate_usage(usage) if usage
+        accumulate_usage(usage, served_by: result[:served_by]) if usage
 
         # Add message to conversation
         conversation << message if message
