@@ -197,6 +197,8 @@ module RAAF
         # than the list price (0.15 / 0.03 cached / 0.50, and 1.40 / 4.40).
         # Checked 2026-12-01 against https://docs.mistral.ai/resources/changelogs
         # and https://docs.mistral.ai/inference/regional-inference
+        # This is the price when nothing says which endpoint answered;
+        # PROVIDER_PRICING has the price per endpoint.
         "zai-glm-5-3-flash" => { input: 0.165, cached_input: 0.033, output: 0.55 },
         "zai-glm-5-3" => { input: 1.54, output: 4.84 },
 
@@ -229,6 +231,36 @@ module RAAF
         "moonshot-v1-128k" => { input: 0.60, output: 0.60 }
       }.freeze
 
+      # Prices that depend on who serves the model, and from where.
+      #
+      # PRICING is keyed on the model id, which is enough while one id means
+      # one price. It stops being enough when a provider charges by region:
+      # Mistral serves +zai-glm-5-3-flash+ from its global endpoint at the list
+      # price and from its EU endpoint for 10% more, under the same id.
+      #
+      # Keyed provider, then region, then model id. The provider is the
+      # provider's name in lower case, the region what its +provider_region+
+      # answers; ANY_REGION holds a price for every region of a provider. A
+      # lookup that finds nothing here falls back to PRICING, so a model only
+      # needs an entry where its price differs from the one under its id.
+      #
+      # Mistral's US endpoint has no entry: its price was not checked, so it
+      # falls back to the EU price in PRICING and may read 10% high.
+      ANY_REGION = "*"
+      MISTRAL_GLM_LIST_PRICE = {
+        "zai-glm-5-3-flash" => { input: 0.15, cached_input: 0.03, output: 0.50 }.freeze,
+        "zai-glm-5-3" => { input: 1.40, output: 4.40 }.freeze
+      }.freeze
+      PROVIDER_PRICING = {
+        "mistral" => {
+          "global" => MISTRAL_GLM_LIST_PRICE,
+          "eu" => {
+            "zai-glm-5-3-flash" => { input: 0.165, cached_input: 0.033, output: 0.55 }.freeze,
+            "zai-glm-5-3" => { input: 1.54, output: 4.84 }.freeze
+          }.freeze
+        }.freeze
+      }.freeze
+
       # List prices that change on a known date, by model. The new price applies
       # from the +from+ day (UTC) onward; before it, the model's PRICING entry does.
       # Dated rather than edited by hand in January, because a forgotten edit
@@ -257,6 +289,9 @@ module RAAF
       #   input is read from +input_tokens_details.cached_tokens+ and counts as
       #   part of +input_tokens+.
       # @param model [String] Model identifier for pricing lookup
+      # @param provider [String, Symbol, nil] Who served the model, for a
+      #   price that depends on it (see PROVIDER_PRICING)
+      # @param region [String, Symbol, nil] The provider's region
       # @param at [Time, Date] When the usage happened, for a model whose price
       #   changes on a known date. Pass it when costing past usage.
       # @param currency [String] The currency of the three cost fields
@@ -274,11 +309,11 @@ module RAAF
       #     billed_currency: "USD",
       #     pricing_date: "2025-01"
       #   }
-      def self.calculate_cost(usage, model:, at: Time.now, currency: DEFAULT_CURRENCY)
+      def self.calculate_cost(usage, model:, provider: nil, region: nil, at: Time.now, currency: DEFAULT_CURRENCY)
         routes = usage[:served_by] || usage["served_by"]
         return calculate_route_costs(routes, at: at, currency: currency) if routes.is_a?(Array) && routes.any?
 
-        pricing = native_pricing(model, at: at)
+        pricing = native_pricing(model, provider: provider, region: region, at: at)
         return nil unless pricing
 
         billed_currency = pricing[:currency] || DEFAULT_CURRENCY
@@ -309,7 +344,9 @@ module RAAF
       #   price: part of a cost is not a cost
       def self.calculate_route_costs(routes, at: Time.now, currency: DEFAULT_CURRENCY)
         costs = routes.map do |route|
-          calculate_cost(route_usage(route), model: (route[:model] || route["model"]).to_s, at: at, currency: currency)
+          route = route.to_h.transform_keys(&:to_sym)
+          calculate_cost(route_usage(route), model: route[:model].to_s, provider: route[:provider],
+                                             region: route[:region], at: at, currency: currency)
         end
         return nil if costs.any?(&:nil?)
 
@@ -328,7 +365,7 @@ module RAAF
 
       # One route's entry as a usage calculate_cost can price.
       def self.route_usage(route)
-        usage = route.to_h.transform_keys(&:to_sym).except(:served_by)
+        usage = route.except(:served_by)
         cached = usage[:cached_input_tokens].to_i
         usage[:input_tokens_details] = { cached_tokens: cached } if cached.positive?
         usage
@@ -439,7 +476,12 @@ module RAAF
       # A model in PRICE_CHANGES skips Helicone: one flat price per model cannot
       # say what a call cost on either side of the change.
       #
+      # A price that depends on the provider and region (PROVIDER_PRICING) is
+      # that host's price list and wins over both.
+      #
       # @param model [String] Model identifier
+      # @param provider [String, Symbol, nil] Who served the model
+      # @param region [String, Symbol, nil] The provider's region
       # @param at [Time, Date] When the usage happened
       # @return [Hash, nil] Pricing hash or nil if unavailable
       #
@@ -450,7 +492,10 @@ module RAAF
       # @example Fallback to hardcoded pricing
       #   get_pricing("gpt-4o") # If Helicone data is stale/unavailable
       #   # => { input: 2.50, output: 10.00 }
-      def self.get_pricing(model, at: Time.now)
+      def self.get_pricing(model, provider: nil, region: nil, at: Time.now)
+        hosted = provider_pricing(model, provider: provider, region: region)
+        return in_dollars(with_cache_prices(model, hosted)) if hosted
+
         scheduled = scheduled_pricing(model, at: at)
         return scheduled if scheduled
 
@@ -490,12 +535,31 @@ module RAAF
         day >= change[:from] ? change.slice(:input, :cached_input, :output) : in_dollars(PRICING[model])
       end
 
+      # The price a provider charges for a model in a region, where that
+      # differs from the price under the model id.
+      #
+      # @param model [String] Model identifier
+      # @param provider [String, Symbol, nil] The provider's name, in any case
+      # @param region [String, Symbol, nil] The provider's region
+      # @return [Hash, nil] The price entry, or nil when PRICING is the answer
+      def self.provider_pricing(model, provider:, region: nil)
+        regions = PROVIDER_PRICING[provider.to_s.downcase]
+        return nil unless regions
+
+        regions.dig(region.to_s.downcase, model) || regions.dig(ANY_REGION, model)
+      end
+
       # The price of a model as its host lists it, in the host's currency.
       #
       # @param model [String] Model identifier
+      # @param provider [String, Symbol, nil] Who served the model
+      # @param region [String, Symbol, nil] The provider's region
       # @param at [Time, Date] When the usage happened
       # @return [Hash, nil] The price entry, or nil for an unknown model
-      def self.native_pricing(model, at: Time.now)
+      def self.native_pricing(model, provider: nil, region: nil, at: Time.now)
+        hosted = provider_pricing(model, provider: provider, region: region)
+        return with_cache_prices(model, hosted) if hosted
+
         change = PRICE_CHANGES[model]
         if change
           day = at.respond_to?(:getutc) ? at.getutc.to_date : at.to_date

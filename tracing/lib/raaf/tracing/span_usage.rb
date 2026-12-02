@@ -266,14 +266,10 @@ module RAAF
           return nil unless model
           return nil unless total_tokens(usage)
 
-          pricing = pricing_for(model, at: at)
+          pricing = pricing_for(model, provider: usage[:provider], region: usage[:region], at: at)
           return nil unless pricing
 
-          input_cost = RAAF::Usage::CostCalculator.input_cost(
-            { input_tokens: usage[:input].to_i, input_tokens_details: { cached_tokens: usage[:cached].to_i },
-              cache_read_input_tokens: usage[:cache_read].to_i, cache_creation_input_tokens: usage[:cache_write].to_i },
-            pricing
-          )
+          input_cost = input_cost_of(usage, pricing)
           output_cost = (billable_output(usage) / 1_000_000.0) * pricing[:output].to_f
 
           { input_cost: input_cost.round(6),
@@ -405,7 +401,7 @@ module RAAF
           model = usage[:model]
           return false unless model
 
-          !pricing_for(model).nil?
+          !pricing_for(model, provider: usage[:provider], region: usage[:region]).nil?
         end
 
         # Drop the memoised pricing table, so the next lookup consults
@@ -429,14 +425,21 @@ module RAAF
         # per span. A nil result is cached too — an unpriced model is the case
         # that would otherwise retry hardest. A dated price stays out of the cache,
         # because it needs no fetch and a long-lived process would keep the old one.
-        def pricing_for(model, at: Time.now)
-          scheduled = RAAF::Usage::CostCalculator.scheduled_pricing(model, at: at)
-          return scheduled if scheduled
+        #
+        # The provider and region are part of the key: one model id has
+        # another price at another provider, or in another of its regions.
+        def pricing_for(model, provider: nil, region: nil, at: Time.now)
+          calculator = RAAF::Usage::CostCalculator
+          unless calculator.provider_pricing(model, provider: provider, region: region)
+            scheduled = calculator.scheduled_pricing(model, at: at)
+            return scheduled if scheduled
+          end
 
+          key = [model, provider.to_s.downcase, region.to_s.downcase]
           @pricing_cache ||= {}
-          return @pricing_cache[model] if @pricing_cache.key?(model)
+          return @pricing_cache[key] if @pricing_cache.key?(key)
 
-          @pricing_cache[model] = RAAF::Usage::CostCalculator.get_pricing(model)
+          @pricing_cache[key] = calculator.get_pricing(model, provider: provider, region: region)
         end
 
         # A span's kind, downcased, or "" for a shape that carries none.
@@ -510,6 +513,16 @@ module RAAF
         # cached input reads as it always did.
         def cached_part(cached)
           cached.to_i.positive? ? { cached: cached } : {}
+        end
+
+        # What the input of a usage costs: fresh input, the part read from
+        # the cache, and what Anthropic read and wrote beside the input.
+        def input_cost_of(usage, pricing)
+          RAAF::Usage::CostCalculator.input_cost(
+            { input_tokens: usage[:input].to_i, input_tokens_details: { cached_tokens: usage[:cached].to_i },
+              cache_read_input_tokens: usage[:cache_read].to_i, cache_creation_input_tokens: usage[:cache_write].to_i },
+            pricing
+          )
         end
 
         # The cost of a span whose turns were answered by more than one

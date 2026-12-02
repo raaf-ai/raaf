@@ -211,6 +211,7 @@ module RAAF
         # A FallbackProvider says which route answered. The turn carries it
         # on, so the run can cost each turn at the price of its own model.
         served_by = response[:served_by] || response["served_by"] if response.is_a?(Hash)
+        served_by ||= own_route(model)
         result[:served_by] = served_by if served_by
         result
       end
@@ -245,6 +246,24 @@ module RAAF
         end
 
         model_params
+      end
+
+      ##
+      # Who answered, for a provider that is on one of several regions
+      #
+      # A provider like Mistral charges by region for the same model id, so a
+      # cost counted with the model id alone is the price of one region for
+      # all of them. Such a provider gets the same note a FallbackProvider
+      # writes. Every other provider is left alone: its model id says enough.
+      #
+      # @param model [String] The model the call was made with
+      # @return [Hash, nil]
+      #
+      def own_route(model)
+        region = provider.provider_region if provider.respond_to?(:provider_region)
+        return nil unless region
+
+        { "provider" => provider.provider_name, "model" => model, "region" => region.to_s, "failover" => false }
       end
 
       ##

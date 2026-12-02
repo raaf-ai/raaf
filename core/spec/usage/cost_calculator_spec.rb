@@ -680,6 +680,54 @@ RSpec.describe RAAF::Usage::CostCalculator do
       expect(described_class.calculate_cost(usage, model: "gpt-4o")).to be_nil
     end
   end
+
+  describe "a price per provider and region" do
+    before { allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil) }
+
+    let(:usage) { { input_tokens: 1_000_000, output_tokens: 1_000_000 } }
+
+    it "prices GLM Flash on Mistral's global endpoint at the list price" do
+      cost = described_class.calculate_cost(usage, model: "zai-glm-5-3-flash", provider: "Mistral", region: "global")
+
+      expect(cost[:total_cost]).to eq(0.65)
+    end
+
+    it "prices it on the EU endpoint 10% above that" do
+      cost = described_class.calculate_cost(usage, model: "zai-glm-5-3-flash", provider: "mistral", region: :eu)
+
+      expect(cost[:total_cost]).to eq(0.715)
+    end
+
+    it "falls back to the price under the model id when the provider is not known" do
+      expect(described_class.calculate_cost(usage, model: "zai-glm-5-3-flash")[:total_cost]).to eq(0.715)
+    end
+
+    it "falls back to it for a provider or region the table has no price for" do
+      other = described_class.calculate_cost(usage, model: "zai-glm-5-3-flash", provider: "Somebody", region: "global")
+      unknown_region = described_class.calculate_cost(usage, model: "zai-glm-5-3-flash", provider: "Mistral", region: "moon")
+
+      expect([other[:total_cost], unknown_region[:total_cost]]).to eq([0.715, 0.715])
+    end
+
+    it "gives get_pricing the same answer, without asking Helicone" do
+      expect(RAAF::Usage::PricingDataManager.instance).not_to receive(:get_pricing)
+
+      pricing = described_class.get_pricing("zai-glm-5-3-flash", provider: "Mistral", region: "global")
+
+      expect(pricing).to include(input: 0.15, cached_input: 0.03, output: 0.50)
+    end
+
+    it "prices each route of a run at its own provider and region" do
+      routes = [
+        { provider: "Mistral", region: "global", model: "zai-glm-5-3-flash", input_tokens: 1_000_000, output_tokens: 0 },
+        { provider: "Mistral", region: "eu", model: "zai-glm-5-3-flash", input_tokens: 1_000_000, output_tokens: 0 }
+      ]
+
+      cost = described_class.calculate_cost({ served_by: routes }, model: "zai-glm-5-3-flash")
+
+      expect(cost[:total_cost]).to eq(0.315)
+    end
+  end
 end
 
 RSpec.describe RAAF::Usage::ExchangeRates do

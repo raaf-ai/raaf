@@ -1699,7 +1699,10 @@ Model-id examples per host:
 > cap per token that answers 429 once reached.
 
 > **Mistral:** the default is the EU endpoint; `region: :global` or `:us` picks
-> another, and a regional endpoint serves only the models hosted there. Model ids
+> another, and a regional endpoint serves only the models hosted there. The
+> region decides the price (EU is 10% above global), so the provider reports it
+> as `provider_region` and the cost is counted with
+> `CostCalculator::PROVIDER_PRICING`. Model ids
 > are Mistral's own (`zai-glm-5-3-flash`, `zai-glm-5-3`). The provider hides two
 > differences from OpenAI: the seed goes out as `random_seed`, and an answer that
 > comes back as a list of parts (reasoning, then text) is flattened to its text.

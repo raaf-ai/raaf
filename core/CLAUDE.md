@@ -413,6 +413,25 @@ answered by different routes. The cost follows the answer:
   `requested_model:`, `provider:`, `region:`, `failover: true` and `routes:`
   where they apply, and `cost_breakdown` prices `routes:` one by one.
 
+**A price per provider and region.** `CostCalculator::PRICING` is keyed on the
+model id. Where one id has more than one price, `PROVIDER_PRICING` holds the
+price per provider and region, and the entry under the model id is what
+applies when nobody knows where the call ran:
+
+```ruby
+calc = RAAF::Usage::CostCalculator
+calc.calculate_cost(usage, model: "zai-glm-5-3-flash", provider: "Mistral", region: "global") # list price
+calc.calculate_cost(usage, model: "zai-glm-5-3-flash", provider: "Mistral", region: "eu")     # 10% more
+calc.calculate_cost(usage, model: "zai-glm-5-3-flash")                                        # the EU price
+```
+
+The provider is its `provider_name` (case does not matter), the region what its
+`provider_region` answers. A usage with `:served_by` needs neither argument:
+each route is priced at its own. A provider that has regions is named on the
+span even without a fallback (`StandardApiStrategy#own_route`), so its span is
+priced by region too. Mistral's US endpoint has no checked price and falls back
+to the EU one.
+
 **Billing currency.** Costs are in dollars. A host that bills in another
 currency keeps its own prices in the table with `currency: "EUR"`, and
 `RAAF::Usage::ExchangeRates` converts at a fixed rate the application sets:

@@ -443,6 +443,25 @@ RSpec.describe "RAAF API Strategies" do
         allow(strategy).to receive_messages(build_model_params: { temperature: 0.7 }, make_api_call: api_response)
       end
 
+      it "hands on who answered when the provider says so" do
+        served_by = { "provider" => "Second", "model" => "model-two", "failover" => true }
+        allow(strategy).to receive(:make_api_call).and_return(api_response.merge(served_by: served_by))
+
+        expect(strategy.execute(messages, agent, runner)[:served_by]).to eq(served_by)
+      end
+
+      it "says who answered itself for a provider whose region decides the price" do
+        allow(provider).to receive_messages(provider_region: "global", provider_name: "Mistral")
+
+        expect(strategy.execute(messages, agent, runner)[:served_by]).to eq(
+          "provider" => "Mistral", "model" => "gpt-4", "region" => "global", "failover" => false
+        )
+      end
+
+      it "says nothing about who answered for any other provider" do
+        expect(strategy.execute(messages, agent, runner)).not_to have_key(:served_by)
+      end
+
       it "builds model parameters from agent and config" do
         expect(strategy).to receive(:build_model_params).with(agent, runner).and_return({})
         strategy.execute(messages, agent, runner)

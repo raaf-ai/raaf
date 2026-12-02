@@ -506,4 +506,27 @@ RSpec.describe RAAF::Tracing::SpanUsage do
       )
     end
   end
+
+  describe "a price that depends on the provider and region that answered" do
+    before do
+      allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil)
+      described_class.reset_pricing_cache!
+    end
+
+    let(:usage) { { input: 1_000_000, output: 1_000_000, total: 2_000_000, model: "zai-glm-5-3-flash" } }
+
+    it "costs Mistral's global endpoint at the list price" do
+      expect(described_class.cost(usage.merge(provider: "Mistral", region: "global"))).to eq(0.65)
+    end
+
+    it "costs the same model at the EU price when nothing says where it ran" do
+      expect(described_class.cost(usage)).to eq(0.715)
+    end
+
+    it "does not let one region's price answer for another from the cache" do
+      described_class.cost(usage.merge(provider: "Mistral", region: "global"))
+
+      expect(described_class.cost(usage.merge(provider: "Mistral", region: "eu"))).to eq(0.715)
+    end
+  end
 end
