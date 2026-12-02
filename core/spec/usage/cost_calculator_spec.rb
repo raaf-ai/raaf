@@ -566,6 +566,14 @@ RSpec.describe RAAF::Usage::CostCalculator do
       expect(described_class.calculate_cost(usage, model: "gpt-4o")[:input_cost]).to eq(0.000125)
     end
 
+    # A usage summed over several calls counts into a Hash with a default of
+    # 0, so the details it never saw read as 0, and an Integer answers #[].
+    it "takes a summed usage without details as having no cached input" do
+      usage = Hash.new(0).merge(input_tokens: 1_000_000, output_tokens: 0)
+
+      expect(described_class.calculate_cost(usage, model: "gpt-4o")[:input_cost]).to eq(2.5)
+    end
+
     it "reads string keys as well" do
       usage = { input_tokens: 1_000_000, output_tokens: 0, "input_tokens_details" => { "cached_tokens" => 1_000_000 } }
 

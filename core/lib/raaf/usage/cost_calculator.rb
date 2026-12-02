@@ -401,7 +401,8 @@ module RAAF
       # @return [Integer]
       def self.cached_tokens(usage)
         details = usage[:input_tokens_details] || usage["input_tokens_details"]
-        return 0 unless details.respond_to?(:[])
+        # A summed usage counts with a default of 0, and an Integer answers #[] too.
+        return 0 unless details.is_a?(Hash)
 
         (details[:cached_tokens] || details["cached_tokens"]).to_i
       end
