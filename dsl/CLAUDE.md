@@ -840,6 +840,11 @@ end
 > `provider :name` and `fallback provider:, model:` in the class are read first.
 > With fallbacks the agent runs on a `RAAF::Models::FallbackProvider`; see
 > `providers/CLAUDE.md` § "Falling back to another host".
+>
+> When another route answers, the cost follows it: `on_tokens_counted` gets
+> `estimated_cost` counted at the price of the model that answered each turn,
+> and `served_by:` with the usage per route. `model:` in that hook stays the
+> model the agent names.
 
 **NEW:** RAAF DSL agents now support automatic provider detection and configuration using short names:
 
