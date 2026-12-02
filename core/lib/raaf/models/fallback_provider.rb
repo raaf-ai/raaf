@@ -32,6 +32,8 @@ module RAAF
     # but a refused request) is skipped for `cooldown` seconds by every
     # FallbackProvider in the process, so a hundred jobs do not each wait for
     # the same rate limit. When every route is cooling down, all are tried.
+    # A cooldown belongs to a provider at an endpoint under a model id, so two
+    # routes to one provider in different regions cool down apart.
     #
     # == Knowing who answered
     #
@@ -60,9 +62,16 @@ module RAAF
           "#{provider.provider_name}/#{model || requested_model}"
         end
 
-        # The key its cooldown is kept under.
+        # The key its cooldown is kept under: the provider's class, the
+        # endpoint it talks to and the model. The endpoint is part of it
+        # because one provider can be reached at more than one (Mistral's EU
+        # and global endpoints are separate services with separate limits),
+        # and a rate limit at one says nothing about the other. A provider
+        # that names no endpoint keeps the key of its class and model.
         def key
-          "#{provider.class.name}|#{model}"
+          endpoint = provider.endpoint if provider.respond_to?(:endpoint)
+
+          [provider.class.name, endpoint, model].compact.join("|")
         end
       end
 

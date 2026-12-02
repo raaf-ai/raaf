@@ -156,6 +156,16 @@ module RAAF
       end
 
       ##
+      # The base URL this provider sends its requests to, when it was given
+      # one or its class sets one
+      #
+      # @return [String, nil]
+      #
+      def endpoint
+        @api_base
+      end
+
+      ##
       # The region this provider's endpoint is in, for a provider that has
       # more than one and prices them differently
       #

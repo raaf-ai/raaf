@@ -1756,7 +1756,9 @@ entity_classifier:
 - Every route but the last gets `attempts` tries (default 2) instead of the
   provider's own five.
 - A route that failed for a reason that outlasts one request is skipped for
-  `cooldown` seconds (default 60) by every FallbackProvider in the process.
+  `cooldown` seconds (default 60) by every FallbackProvider in the process. The
+  cooldown is kept per provider class, endpoint (`api_base`) and model, so two
+  routes to Mistral in different regions do not share one.
 - The answer carries `"served_by"` (provider, model, failover, and `region` for
   a provider that implements `provider_region`, as `MistralProvider` does). Set
   `RAAF::Models::FallbackProvider.on_failover` to count or alert.

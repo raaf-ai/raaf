@@ -154,6 +154,37 @@ RSpec.describe RAAF::Models::FallbackProvider do
       expect(answer["served_by"]["provider"]).to eq("First")
     end
 
+    it "keeps the cooldowns of two endpoints of one provider apart" do
+      regional = Class.new(provider_class) do
+        def initialize(name, api_base:, failure: nil)
+          super(name, failure: failure)
+          @api_base = api_base
+        end
+      end
+      eu = regional.new("EU", api_base: "https://api.eu.example/v1",
+                              failure: RAAF::Models::RateLimitError.new("Rate limit exceeded"))
+      eu.configure_retry(base_delay: 0, max_delay: 0)
+      global = regional.new("Global", api_base: "https://api.example/v1")
+      routes = [{ provider: eu, model: "same-model" }, { provider: global, model: "same-model" }]
+
+      described_class.new(routes: routes).chat_completion(messages: messages, model: "asked")
+      answer = described_class.new(routes: routes.reverse).chat_completion(messages: messages, model: "asked")
+
+      expect(answer["served_by"]).to include("provider" => "Global", "failover" => false)
+      expect(described_class.cooling_down?(described_class::Route.new(provider: global, model: "same-model").key))
+        .to be(false)
+      expect(described_class.cooling_down?(described_class::Route.new(provider: eu, model: "same-model").key))
+        .to be(true)
+    end
+
+    it "keeps one cooldown for two providers of one class on the same endpoint" do
+      one = provider_class.new("One")
+      other = provider_class.new("Other")
+
+      expect(described_class::Route.new(provider: one, model: "m").key)
+        .to eq(described_class::Route.new(provider: other, model: "m").key)
+    end
+
     it "keeps no cooldown when the cooldown is zero" do
       primary = failing(RAAF::Models::RateLimitError.new("Rate limit exceeded"))
       2.times { fallback_over(primary, cooldown: 0, attempts: 1).chat_completion(messages: messages, model: "asked") }
