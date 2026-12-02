@@ -99,6 +99,7 @@ module RAAF
         accumulated_usage[:total_tokens] += usage[:total_tokens] || 0
 
         accumulate_details(usage)
+        Usage::Accumulator.add_beside_input(accumulated_usage, usage)
       end
 
       # The blocks that say what the totals are made of.

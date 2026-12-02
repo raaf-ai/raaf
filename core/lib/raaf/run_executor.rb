@@ -379,6 +379,13 @@ module RAAF
       details = result.usage[:input_tokens_details] || result.usage["input_tokens_details"]
       cached = details.respond_to?(:[]) ? (details[:cached_tokens] || details["cached_tokens"]).to_i : 0
       span[:attributes][:cached_input_tokens] = cached if cached.positive?
+
+      # Anthropic counts cached input beside the input, not inside it: what it
+      # read from the cache and what it wrote there, each at its own price.
+      Usage::Accumulator::BESIDE_INPUT.each do |key|
+        count = (result.usage[key] || result.usage[key.to_s]).to_i
+        span[:attributes][key] = count if count.positive?
+      end
     end
 
     ##

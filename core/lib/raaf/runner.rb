@@ -1551,6 +1551,8 @@ module RAAF
               state[:accumulated_usage][:input_tokens_details][sym_key] += value if value
             end
           end
+
+          Usage::Accumulator.add_beside_input(state[:accumulated_usage], usage)
         end
 
         model_responses << response

@@ -382,6 +382,15 @@ count from every provider to the cost:
 - The run writes `cached_input_tokens` on the agent span, `ActiveRecordProcessor`
   copies it to the column of that name (migration 008 in raaf-rails), and
   `SpanUsage` returns it as `cached:` and prices it.
+- Anthropic's two counts take the same road under their own names. Both places
+  that add a run's turns up (`ConversationManager#accumulate_usage` and the
+  Runner's Responses loop) go through `RAAF::Usage::Accumulator`, the run writes
+  `cache_read_input_tokens` and `cache_creation_input_tokens` on the agent
+  span, migration 009 gives each a column, and `SpanUsage` returns them as
+  `cache_read:` and `cache_write:`. `cost_breakdown` charges the read at the
+  cache price and the write at `cache_write` (a quarter above the input price
+  for Claude). They are not part of `input_tokens`, so they count toward a
+  span having usage at all.
 
 **Billing currency.** Costs are in dollars. A host that bills in another
 currency keeps its own prices in the table with `currency: "EUR"`, and

@@ -361,6 +361,46 @@ RSpec.describe RAAF::Tracing::SpanUsage do
   end
 
   describe "cached input" do
+    it "reads the cache counts Anthropic reports beside the input" do
+      usage = described_class.from_attributes(
+        "input_tokens" => 200, "output_tokens" => 10, "total_tokens" => 210, "agent.model" => "claude-sonnet-5",
+        "cache_read_input_tokens" => 9000, "cache_creation_input_tokens" => 1200
+      )
+
+      expect(usage).to include(cache_read: 9000, cache_write: 1200)
+    end
+
+    it "reads them from a nested usage hash too" do
+      usage = described_class.from_attributes(
+        "usage" => { "input_tokens" => 200, "output_tokens" => 10, "cache_read_input_tokens" => 9000 },
+        "agent.model" => "claude-sonnet-5"
+      )
+
+      expect(usage[:cache_read]).to eq(9000)
+    end
+
+    it "costs a cache read at a tenth and a cache write at a quarter more than the input price" do
+      allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil)
+      described_class.reset_pricing_cache!
+      # claude-sonnet-5: 2.00 input, so 0.20 read and 2.50 write, per million.
+      usage = { input: 1_000_000, output: 0, total: 1_000_000, model: "claude-sonnet-5",
+                cache_read: 1_000_000, cache_write: 1_000_000 }
+
+      expect(described_class.cost_breakdown(usage)).to include(input_cost: 4.7, total_cost: 4.7)
+    end
+
+    it "counts a span that only read from the cache as usage" do
+      expect(described_class::BILLING_KEYS).to include("cache_read_input_tokens", "cache_creation_input_tokens")
+    end
+
+    it "prefers the native columns for them" do
+      record = Struct.new(:span_attributes, :input_tokens, :output_tokens, :total_tokens, :agent_model,
+                          :cache_read_input_tokens, :cache_creation_input_tokens)
+                     .new({}, 200, 10, 210, "claude-sonnet-5", 9000, 1200)
+
+      expect(described_class.for_span(record)).to include(cache_read: 9000, cache_write: 1200)
+    end
+
     it "reads how much of the input came from the provider's cache" do
       usage = described_class.from_attributes("input_tokens" => 6000, "output_tokens" => 10, "total_tokens" => 6010,
                                               "cached_input_tokens" => 4000, "agent.model" => "gemini-3.8-flash")

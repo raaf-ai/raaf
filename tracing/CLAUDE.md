@@ -89,6 +89,31 @@ class AgentController < ApplicationController
 end
 ```
 
+## Usage and Cost on a Span
+
+`RAAF::Tracing::SpanUsage` is the one reader of token usage and cost on a
+span; ask it instead of digging into `span_attributes`.
+
+```ruby
+usage = RAAF::Tracing::SpanUsage.for_span(span)
+# => { input: 200, output: 10, total: 210, model: "claude-sonnet-5",
+#      cache_read: 9000, cache_write: 1200 }
+RAAF::Tracing::SpanUsage.cost_breakdown(usage, span.start_time)
+```
+
+Keys beyond `input`, `output`, `total` and `model` appear only when the span
+recorded them:
+
+- `cached:` input the provider read from its cache and counts **inside**
+  `input` (OpenAI, Gemini, OpenAI-compatible hosts). Column
+  `cached_input_tokens`.
+- `cache_read:` / `cache_write:` input Anthropic counts **beside** `input`.
+  Columns `cache_read_input_tokens` and `cache_creation_input_tokens`
+  (raaf-rails migration 009). Each is charged at its own price.
+
+`ActiveRecordProcessor.token_columns_from` copies what `SpanUsage` resolves
+into the native columns, and only into columns the host's table has.
+
 ## Debug Categories
 
 ```bash

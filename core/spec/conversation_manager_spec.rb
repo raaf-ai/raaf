@@ -257,6 +257,22 @@ RSpec.describe RAAF::Execution::ConversationManager do
   end
 
   describe "#accumulate_usage" do
+    it "adds up the cache counts Anthropic reports beside the input" do
+      conversation_manager.accumulate_usage(
+        { input_tokens: 100, output_tokens: 20, total_tokens: 120, cache_creation_input_tokens: 5000 }
+      )
+      conversation_manager.accumulate_usage(
+        { input_tokens: 120, output_tokens: 30, total_tokens: 150, "cache_read_input_tokens" => 5000 }
+      )
+      conversation_manager.accumulate_usage(
+        { input_tokens: 140, output_tokens: 10, total_tokens: 150, cache_read_input_tokens: 5100 }
+      )
+
+      expect(conversation_manager.accumulated_usage).to include(
+        input_tokens: 360, cache_read_input_tokens: 10_100, cache_creation_input_tokens: 5000
+      )
+    end
+
     it "adds up what the totals are made of: cached input and reasoning output" do
       conversation_manager.accumulate_usage(
         { input_tokens: 6000, output_tokens: 20, total_tokens: 6020,

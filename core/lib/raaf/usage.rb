@@ -9,6 +9,7 @@ module RAAF
   module Usage
 
     autoload :Normalizer, "raaf/usage/normalizer"
+    autoload :Accumulator, "raaf/usage/accumulator"
     autoload :CostCalculator, "raaf/usage/cost_calculator"
 
   end

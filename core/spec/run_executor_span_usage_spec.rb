@@ -23,4 +23,18 @@ RSpec.describe RAAF::RunExecutor, "#populate_span_usage" do
 
     expect(span[:attributes]).not_to have_key(:cached_input_tokens)
   end
+
+  it "writes what Anthropic read from and wrote to its cache, beside the input" do
+    usage = { input_tokens: 200, output_tokens: 10, total_tokens: 210,
+              cache_read_input_tokens: 9000, cache_creation_input_tokens: 1200 }
+    executor.send(:populate_span_usage, span, result_with(usage))
+
+    expect(span[:attributes]).to include(cache_read_input_tokens: 9000, cache_creation_input_tokens: 1200)
+  end
+
+  it "writes neither for a run without them" do
+    executor.send(:populate_span_usage, span, result_with(input_tokens: 200, output_tokens: 10))
+
+    expect(span[:attributes].keys).not_to include(:cache_read_input_tokens, :cache_creation_input_tokens)
+  end
 end

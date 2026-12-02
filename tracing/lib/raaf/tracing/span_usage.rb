@@ -62,6 +62,13 @@ module RAAF
       # its prompt cache. That part is inside the input count and costs less.
       CACHED_KEYS = ["cached_input_tokens", "llm.usage.cached_input_tokens"].freeze
 
+      # Attribute keys carrying input a provider counts beside +input_tokens+
+      # instead of inside it. Anthropic reports what it read from its prompt
+      # cache and what it wrote there this way; neither is in the input count
+      # and each has a price of its own.
+      CACHE_READ_KEYS = ["cache_read_input_tokens", "llm.usage.cache_read_input_tokens"].freeze
+      CACHE_WRITE_KEYS = ["cache_creation_input_tokens", "llm.usage.cache_creation_input_tokens"].freeze
+
       # Attribute keys carrying the model name, most specific first.
       #
       # +decision.result.model+ comes before +decision.model+ because a vendor
@@ -116,7 +123,8 @@ module RAAF
       #
       # +usage+ is here as a whole object because {NESTED_USAGE_KEYS} reads
       # inside it; it is small.
-      BILLING_KEYS = (INPUT_KEYS + OUTPUT_KEYS + TOTAL_KEYS + CACHED_KEYS + MODEL_KEYS +
+      BILLING_KEYS = (INPUT_KEYS + OUTPUT_KEYS + TOTAL_KEYS + CACHED_KEYS +
+                      CACHE_READ_KEYS + CACHE_WRITE_KEYS + MODEL_KEYS +
                       FEE_CENT_KEYS + PROVIDER_KEYS +
                       [COMPONENT_TYPE_KEY, COMPONENT_NAME_KEY, "usage"]).uniq.freeze
 
@@ -126,7 +134,9 @@ module RAAF
         #
         # @param attributes [Hash, nil] Span attributes, string or symbol keyed
         # @return [Hash] +{ input:, output:, total:, model: }+, nil where absent,
-        #   and +cached:+ when the provider read part of the input from its cache
+        #   +cached:+ when the provider read part of the input from its cache,
+        #   and +cache_read:+ / +cache_write:+ when it counted cached input
+        #   beside the input
         def from_attributes(attributes)
           {
             input: token(attributes, INPUT_KEYS, :input),
@@ -134,6 +144,7 @@ module RAAF
             total: token(attributes, TOTAL_KEYS, :total),
             model: model(attributes)
           }.merge(cached_part(cached_tokens(attributes)))
+            .merge(beside_part(beside_tokens(attributes, CACHE_READ_KEYS), beside_tokens(attributes, CACHE_WRITE_KEYS)))
         end
 
         # Token usage and model for a span, preferring the native columns.
@@ -152,7 +163,7 @@ module RAAF
             output: token_column(span, :output_tokens) || payload[:output],
             total: token_column(span, :total_tokens) || payload[:total],
             model: clean_model(column(span, :agent_model)) || payload[:model] }
-            .merge(cached_part(token_column(span, :cached_input_tokens) || payload[:cached]))
+            .merge(cache_parts_for(span, payload))
         end
 
         # Total tokens a span consumed, however it recorded them.
@@ -171,7 +182,9 @@ module RAAF
         def total_tokens(usage)
           return usage[:total] if usage[:total]
 
-          summed = usage[:input].to_i + usage[:output].to_i
+          # A turn answered wholly from the cache has next to no input of its
+          # own, so the counts beside the input are usage too.
+          summed = usage[:input].to_i + usage[:output].to_i + usage[:cache_read].to_i + usage[:cache_write].to_i
           summed.positive? ? summed : nil
         end
 
@@ -232,7 +245,8 @@ module RAAF
           return nil unless pricing
 
           input_cost = RAAF::Usage::CostCalculator.input_cost(
-            { input_tokens: usage[:input].to_i, input_tokens_details: { cached_tokens: usage[:cached].to_i } },
+            { input_tokens: usage[:input].to_i, input_tokens_details: { cached_tokens: usage[:cached].to_i },
+              cache_read_input_tokens: usage[:cache_read].to_i, cache_creation_input_tokens: usage[:cache_write].to_i },
             pricing
           )
           output_cost = (billable_output(usage) / 1_000_000.0) * pricing[:output].to_f
@@ -469,6 +483,34 @@ module RAAF
         # cached input reads as it always did.
         def cached_part(cached)
           cached.to_i.positive? ? { cached: cached } : {}
+        end
+
+        # The cache counts of a span, each from its column where the table
+        # has one and the span filled it, and from the payload otherwise.
+        def cache_parts_for(span, payload)
+          cached_part(token_column(span, :cached_input_tokens) || payload[:cached])
+            .merge(beside_part(token_column(span, :cache_read_input_tokens) || payload[:cache_read],
+                               token_column(span, :cache_creation_input_tokens) || payload[:cache_write]))
+        end
+
+        # A count the provider reports beside the input: a flat key, or the
+        # same name inside a nested +usage+ hash.
+        def beside_tokens(attributes, keys)
+          keys.each do |key|
+            value = to_token(lookup(attributes, key))
+            return value if value
+          end
+
+          to_token(lookup(lookup(attributes, "usage"), keys.first))
+        end
+
+        # +cache_read:+ and +cache_write:+ only where there is something to
+        # say, for the same reason as {cached_part}.
+        def beside_part(read, written)
+          part = {}
+          part[:cache_read] = read if read.to_i.positive?
+          part[:cache_write] = written if written.to_i.positive?
+          part
         end
 
         def model(attributes)
