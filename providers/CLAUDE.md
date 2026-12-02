@@ -1707,6 +1707,16 @@ Model-id examples per host:
 > differences from OpenAI: the seed goes out as `random_seed`, and an answer that
 > comes back as a list of parts (reasoning, then text) is flattened to its text.
 > GLM gets `reasoning_effort` on every request, as on Hetzner.
+>
+> **Checked against the live API on 2026-12-02, with a key whose plan has no
+> GLM:** `GET /v1/models` lists what the key may use, not what exists (51 models
+> on EU and global, 18 on US, no GLM). A model outside the plan answers 403
+> `tier_not_allowed`; a key without any chat allowance answers 429 with
+> `x-ratelimit-limit-req-minute: 0`. The provider raises both as
+> `QuotaExceededError`, so a fallback moves on and cools the route down.
+> **Not checked, because no chat call got through:** the answer in parts, that
+> `random_seed` and `reasoning_effort` are accepted, the shape of `usage` and
+> its cache tokens, and the prices. Those still rest on the documentation.
 
 ### Reasoning effort on OpenAI-compatible hosts
 

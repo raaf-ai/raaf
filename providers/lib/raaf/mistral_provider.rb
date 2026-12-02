@@ -21,7 +21,12 @@ module RAAF
     # (api.eu.mistral.ai) processes in EU and EFTA countries and costs 10%
     # more. This provider uses the EU endpoint by default; pass `region:
     # :global` or `:us` for another. A regional endpoint serves only the models
-    # hosted in that region; GET /v1/models on it lists them.
+    # hosted in that region. GET /v1/models lists what the key may use there,
+    # which depends on its subscription as well: on 2026-12-02 a key on a plan
+    # without GLM got 51 models from the EU and the global endpoint and 18
+    # from the US one, none of them GLM, and a 403 `tier_not_allowed` for
+    # `zai-glm-5-3-flash`. So a missing id in that list means "not for this
+    # key here", not "does not exist".
     #
     # This is a **gateway** provider: pick it explicitly with
     # `provider :mistral`. The catalogue is host-managed, so any non-empty
@@ -68,6 +73,9 @@ module RAAF
       DEFAULT_TIMEOUT = 300
 
       SEED_PARAM = :random_seed
+
+      # The header a 429 carries the key's allowance of requests a minute in.
+      REQUEST_LIMIT_HEADER = "x-ratelimit-limit-req-minute"
 
       # Reference only: the catalogue is host-managed and changes. Not enforced.
       SUPPORTED_MODELS = %w[
@@ -123,15 +131,47 @@ module RAAF
       private
 
       ##
-      # Mistral answers 422 for a request it cannot read, where OpenAI
-      # answers 400.
+      # Mistral's errors, where they differ from OpenAI's. Seen on
+      # api.eu.mistral.ai on 2026-12-02:
+      #
+      # - The body is flat: `{"object":"error","message":...,"type":...}`,
+      #   with no `error` object around it.
+      # - 422 for a request it cannot read, where OpenAI answers 400.
+      # - 403 with type `tier_not_allowed` for a model the key's subscription
+      #   does not include. GLM is such a model: a key on a plan without it
+      #   gets this for `zai-glm-5-3-flash`, where an id that does not exist
+      #   gets 400 `invalid_model`.
+      # - 429 with an allowance of 0 requests a minute for a key whose plan
+      #   has no chat allowance at all. It is worded as a rate limit and no
+      #   amount of waiting ends it.
+      #
+      # The last two are raised as QuotaExceededError: retrying is pointless,
+      # and a FallbackProvider moves on and leaves the route alone for a while.
       #
       def handle_api_error(response, provider)
-        if response.code.to_i == 422
-          raise APIError, "#{provider} API error: #{response.body.to_s[0, 500]}"
+        status = response.code.to_i
+        error = parsed_error(response)
+        message = error["message"]
+
+        if status == 403 && error["type"] == "tier_not_allowed"
+          raise QuotaExceededError, "#{provider}: #{message}; the key's plan does not include this model"
         end
+        if status == 429 && response[REQUEST_LIMIT_HEADER].to_s.strip == "0"
+          raise QuotaExceededError, "#{provider}: this key has no request allowance (0 requests a minute); " \
+                                    "its plan includes no chat completions"
+        end
+        raise APIError, "#{provider} API error: #{response.body.to_s[0, 500]}" if status == 422
+        raise APIError, "#{provider} API error: #{message}" if status == 400 && message
 
         super
+      end
+
+      # The error Mistral put in a response body, or an empty Hash.
+      def parsed_error(response)
+        body = JSON.parse(response.body.to_s)
+        body.is_a?(Hash) ? body : {}
+      rescue JSON::ParserError
+        {}
       end
     end
   end

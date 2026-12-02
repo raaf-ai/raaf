@@ -145,6 +145,39 @@ RSpec.describe RAAF::Models::MistralProvider do
         .to raise_error(RAAF::Models::APIError, /random_seed must be an integer/)
     end
 
+    # The bodies and the header below are what api.eu.mistral.ai answered on
+    # 2026-12-02 to a key whose plan has neither GLM nor any chat allowance.
+    it "reports a model outside the subscription tier as a quota, so a fallback skips the route for a while" do
+      stub_request(:post, endpoint).to_return(
+        status: 403,
+        body: '{"object":"error","message":"This model is not available in your subscription tier",' \
+              '"type":"tier_not_allowed","param":null,"code":"1910","raw_status_code":403}'
+      )
+
+      expect { provider.chat_completion(messages: messages, model: "zai-glm-5-3-flash") }
+        .to raise_error(RAAF::Models::QuotaExceededError, /not available in your subscription tier/)
+    end
+
+    it "reports a key with no request allowance at all as a quota, not as a rate limit to wait out" do
+      stub_request(:post, endpoint).to_return(
+        status: 429, headers: { "x-ratelimit-limit-req-minute" => "0", "x-ratelimit-remaining-req-minute" => "0" },
+        body: '{"object":"error","message":"Rate limit exceeded","type":"rate_limited","code":"1300"}'
+      )
+
+      expect { provider.chat_completion(messages: messages, model: "mistral-small-latest") }
+        .to raise_error(RAAF::Models::QuotaExceededError, /no request allowance/)
+    end
+
+    it "reports the message of a refused request, not the whole body" do
+      stub_request(:post, endpoint).to_return(
+        status: 400,
+        body: '{"object":"error","message":"Invalid model: zai-glm-9","type":"invalid_model","code":"1500"}'
+      )
+
+      expect { provider.chat_completion(messages: messages, model: "zai-glm-9") }
+        .to raise_error(RAAF::Models::APIError, /Mistral API error: Invalid model: zai-glm-9\z/)
+    end
+
     it "reports a rate limit as one" do
       stub_request(:post, endpoint).to_return(status: 429, body: "{}")
 
