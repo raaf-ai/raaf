@@ -529,4 +529,22 @@ RSpec.describe RAAF::Tracing::SpanUsage do
       expect(described_class.cost(usage.merge(provider: "Mistral", region: "eu"))).to eq(0.715)
     end
   end
+
+  describe "a span at a host that bills in another currency" do
+    before do
+      allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil)
+      described_class.reset_pricing_cache!
+      RAAF::Usage::ExchangeRates.set("EUR", 1.00, as_of: Date.new(2026, 6, 1))
+      RAAF::Usage::ExchangeRates.set("EUR", 1.20, as_of: Date.new(2026, 9, 1))
+    end
+
+    after { RAAF::Usage::ExchangeRates.reset! }
+
+    let(:usage) { { input: 1_000_000, output: 0, total: 1_000_000, model: "zai-org/GLM-5.3-Flash" } }
+
+    it "is converted at the rate of the day it ran, whatever was costed before it" do
+      expect(described_class.cost(usage, Time.utc(2026, 10, 15))).to eq(0.12)
+      expect(described_class.cost(usage, Time.utc(2026, 6, 15))).to eq(0.10)
+    end
+  end
 end

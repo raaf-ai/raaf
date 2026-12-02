@@ -434,10 +434,17 @@ to the EU one.
 
 **Billing currency.** Costs are in dollars. A host that bills in another
 currency keeps its own prices in the table with `currency: "EUR"`, and
-`RAAF::Usage::ExchangeRates` converts at a fixed rate the application sets:
+`RAAF::Usage::ExchangeRates` converts at a fixed rate the application sets. A
+rate applies from its `as_of` day until the day of the next one, so a refresh
+is a line added, not a line changed: usage of before the refresh keeps the
+cost it had.
 
 ```ruby
 RAAF::Usage::ExchangeRates.set("EUR", 1.09, as_of: Date.new(2026, 11, 30))
+RAAF::Usage::ExchangeRates.set("EUR", 1.12, as_of: Date.new(2027, 3, 1))   # later, beside it
+
+RAAF::Usage::ExchangeRates.usd_per("EUR", at: span.start_time)  # the rate of that day
+RAAF::Usage::CostCalculator.calculate_cost(usage, model: "zai-org/GLM-5.3-Flash", at: span.start_time)
 
 cost = RAAF::Usage::CostCalculator.calculate_cost(usage, model: "zai-org/GLM-5.3-Flash")
 cost[:total_cost]        # dollars, safe to add to other costs
@@ -446,6 +453,12 @@ cost[:billed_currency]   # "EUR"
 
 RAAF::Usage::CostCalculator.calculate_cost(usage, model: "gpt-4o", currency: "EUR")
 ```
+
+Pass `at:` whenever the usage is not of today; without it the rate in force
+today is used. A day before the first rate gets the first rate. A `set`
+without `as_of` replaces every rate of the currency and applies to all days.
+`SpanUsage` passes the span's start time, and keeps a price that depends on
+the day out of its pricing cache.
 
 ## Rate Limiting and Throttling - Quick Start
 

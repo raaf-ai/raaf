@@ -292,8 +292,10 @@ module RAAF
       # @param provider [String, Symbol, nil] Who served the model, for a
       #   price that depends on it (see PROVIDER_PRICING)
       # @param region [String, Symbol, nil] The provider's region
-      # @param at [Time, Date] When the usage happened, for a model whose price
-      #   changes on a known date. Pass it when costing past usage.
+      # @param at [Time, Date] When the usage happened. It decides the price
+      #   of a model whose price changes on a known date, and the exchange
+      #   rate for a host that bills in another currency. Pass it when costing
+      #   past usage, or that usage is converted at today's rate.
       # @param currency [String] The currency of the three cost fields
       # @return [Hash, nil] Cost breakdown or nil if pricing unavailable
       #
@@ -319,7 +321,7 @@ module RAAF
         billed_currency = pricing[:currency] || DEFAULT_CURRENCY
         billed_input = input_cost(usage, pricing)
         billed_output = ((usage[:output_tokens] || 0) / 1_000_000.0) * pricing[:output]
-        rate = ExchangeRates.convert(1, from: billed_currency, to: currency)
+        rate = ExchangeRates.convert(1, from: billed_currency, to: currency, at: at)
 
         {
           input_cost: (billed_input * rate).round(6),
@@ -494,7 +496,7 @@ module RAAF
       #   # => { input: 2.50, output: 10.00 }
       def self.get_pricing(model, provider: nil, region: nil, at: Time.now)
         hosted = provider_pricing(model, provider: provider, region: region)
-        return in_dollars(with_cache_prices(model, hosted)) if hosted
+        return in_dollars(with_cache_prices(model, hosted), at: at) if hosted
 
         scheduled = scheduled_pricing(model, at: at)
         return scheduled if scheduled
@@ -502,7 +504,7 @@ module RAAF
         # A price in a host's own currency is that host's price list. Helicone
         # knows a model by name only, and the same model costs something else
         # at every host.
-        return in_dollars(PRICING[model]) if host_price?(PRICING[model])
+        return in_dollars(PRICING[model], at: at) if host_price?(PRICING[model])
 
         dynamic_pricing = dynamic_pricing_for(model)
 
@@ -514,7 +516,7 @@ module RAAF
         # Fall back to hardcoded PRICING constant
         if PRICING.key?(model)
           RAAF.logger.debug "Using hardcoded pricing for #{model} (Helicone data unavailable)"
-          return in_dollars(with_cache_prices(model, PRICING[model]))
+          return in_dollars(with_cache_prices(model, PRICING[model]), at: at)
         end
 
         # Model not found in either source
@@ -532,7 +534,7 @@ module RAAF
         return nil unless change
 
         day = at.respond_to?(:getutc) ? at.getutc.to_date : at.to_date
-        day >= change[:from] ? change.slice(:input, :cached_input, :output) : in_dollars(PRICING[model])
+        day >= change[:from] ? change.slice(:input, :cached_input, :output) : in_dollars(PRICING[model], at: at)
       end
 
       # The price a provider charges for a model in a region, where that
@@ -573,14 +575,33 @@ module RAAF
       # already comes back as it is.
       #
       # @param pricing [Hash, nil] A price entry
+      # @param at [Time, Date] The day the price is asked for, which decides
+      #   the exchange rate
       # @return [Hash, nil]
-      def self.in_dollars(pricing)
+      def self.in_dollars(pricing, at: Time.now)
         return pricing if pricing.nil? || pricing[:currency].nil? || pricing[:currency] == DEFAULT_CURRENCY
 
-        rate = ExchangeRates.usd_per(pricing[:currency])
+        rate = ExchangeRates.usd_per(pricing[:currency], at: at)
         converted = pricing.slice(:input, :output, :cached_input, :cache_write)
                            .transform_values { |price| (price * rate).round(6) }
         converted.merge(currency: DEFAULT_CURRENCY, billed_currency: pricing[:currency])
+      end
+
+      # Whether the price of a model in dollars depends on the day: its list
+      # price changes on a known date, or its host bills in another currency
+      # and the exchange rate of the day decides. Such a price must not be
+      # kept in a cache that outlives the day. It also never comes from
+      # Helicone, so asking for it again costs no fetch.
+      #
+      # @param model [String] Model identifier
+      # @param provider [String, Symbol, nil] Who served the model
+      # @param region [String, Symbol, nil] The provider's region
+      # @return [Boolean]
+      def self.price_depends_on_day?(model, provider: nil, region: nil)
+        hosted = provider_pricing(model, provider: provider, region: region)
+        return host_price?(hosted) && hosted[:currency] != DEFAULT_CURRENCY if hosted
+
+        PRICE_CHANGES.key?(model) || (host_price?(PRICING[model]) && PRICING[model][:currency] != DEFAULT_CURRENCY)
       end
 
       # Whether an entry is one host's own price list.

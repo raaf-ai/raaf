@@ -423,16 +423,17 @@ module RAAF
         # Helicone fetch on every call for as long as that fetch keeps failing.
         # Without this cache one dashboard render is one blocking HTTP attempt
         # per span. A nil result is cached too — an unpriced model is the case
-        # that would otherwise retry hardest. A dated price stays out of the cache,
-        # because it needs no fetch and a long-lived process would keep the old one.
+        # that would otherwise retry hardest. A price that depends on the day
+        # (a dated price change, or a host that bills in another currency at
+        # the exchange rate of the day) stays out of the cache, because it
+        # needs no fetch and the cache would answer for the wrong day.
         #
         # The provider and region are part of the key: one model id has
         # another price at another provider, or in another of its regions.
         def pricing_for(model, provider: nil, region: nil, at: Time.now)
           calculator = RAAF::Usage::CostCalculator
-          unless calculator.provider_pricing(model, provider: provider, region: region)
-            scheduled = calculator.scheduled_pricing(model, at: at)
-            return scheduled if scheduled
+          if calculator.price_depends_on_day?(model, provider: provider, region: region)
+            return calculator.get_pricing(model, provider: provider, region: region, at: at)
           end
 
           key = [model, provider.to_s.downcase, region.to_s.downcase]
