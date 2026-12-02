@@ -6,7 +6,9 @@ require "timeout"
 require_relative "interface"
 
 module RAAF
+
   module Models
+
     ##
     # A provider that hands a request to the next provider when one fails
     #
@@ -55,6 +57,7 @@ module RAAF
     #   runner = RAAF::Runner.new(agent: agent, provider: provider)
     #
     class FallbackProvider < ModelInterface
+
       # One place a request can go.
       Route = Struct.new(:provider, :model, keyword_init: true) do
         # What this route is called in logs and in `served_by`.
@@ -88,6 +91,7 @@ module RAAF
       @cooldown_mutex = Mutex.new
 
       class << self
+
         # Called for every route that is given up on, with a Hash of :from,
         # :to (nil when there is no route left), :error and :model.
         #
@@ -123,6 +127,7 @@ module RAAF
         def now
           Process.clock_gettime(Process::CLOCK_MONOTONIC)
         end
+
       end
 
       # @return [Array<Route>]
@@ -175,7 +180,7 @@ module RAAF
               block&.call(chunk)
             end
           rescue *FAILOVER_ERRORS => e
-            raise StreamInterrupted.new(e) if started
+            raise StreamInterrupted, e if started
 
             raise
           end
@@ -210,12 +215,14 @@ module RAAF
 
       # Carries an error out of a stream that had already begun.
       class StreamInterrupted < StandardError
+
         attr_reader :cause_error
 
         def initialize(cause_error)
           @cause_error = cause_error
           super(cause_error.message)
         end
+
       end
       private_constant :StreamInterrupted
 
@@ -282,6 +289,9 @@ module RAAF
           route.provider.configure_retry(max_attempts: attempts) if route.provider.respond_to?(:configure_retry)
         end
       end
+
     end
+
   end
+
 end

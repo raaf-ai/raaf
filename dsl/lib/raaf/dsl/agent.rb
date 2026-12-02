@@ -3183,9 +3183,7 @@ module RAAF
 
         RAAF::ProviderRegistry.create(provider_name, **options)
       rescue StandardError => e
-        if warn
-          RAAF.logger.warn("Fallback provider #{provider_name} for #{agent_name} left out: #{e.message}")
-        end
+        RAAF.logger.warn("Fallback provider #{provider_name} for #{agent_name} left out: #{e.message}") if warn
         nil
       end
 

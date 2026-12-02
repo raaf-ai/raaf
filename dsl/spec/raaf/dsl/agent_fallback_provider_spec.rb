@@ -2,9 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe RAAF::DSL::Agent, "provider and fallbacks" do
-  let(:yml) { {} }
-
+RSpec.describe RAAF::DSL::Agent, ".fallback" do
   # What config/ai_agents.yml says about the agent under test.
   before do
     allow(RAAF::DSL::Config).to receive(:for_agent).and_return(yml.with_indifferent_access)
@@ -23,20 +21,22 @@ RSpec.describe RAAF::DSL::Agent, "provider and fallbacks" do
   end
 
   describe "RAAF::DSL::Config" do
-    let(:yml) do
-      { "model" => "zai-org/GLM-5.3-Flash", "provider" => "hetzner",
-        "fallbacks" => [{ "provider" => "mistral", "model" => "zai-glm-5-3-flash", "options" => { "region" => "eu" } },
-                        { "model" => "no-provider-named" }] }
-    end
+    context "with a provider and fallbacks configured" do
+      let(:yml) do
+        { "model" => "zai-org/GLM-5.3-Flash", "provider" => "hetzner",
+          "fallbacks" => [{ "provider" => "mistral", "model" => "zai-glm-5-3-flash", "options" => { "region" => "eu" } },
+                          { "model" => "no-provider-named" }] }
+      end
 
-    it "reads the provider as a short name" do
-      expect(RAAF::DSL::Config.provider_for("routed_agent")).to eq(:hetzner)
-    end
+      it "reads the provider as a short name" do
+        expect(RAAF::DSL::Config.provider_for("routed_agent")).to eq(:hetzner)
+      end
 
-    it "reads the fallbacks in order and leaves out one that names no provider" do
-      expect(RAAF::DSL::Config.fallbacks_for("routed_agent")).to eq(
-        [{ provider: :mistral, model: "zai-glm-5-3-flash", options: { region: "eu" } }]
-      )
+      it "reads the fallbacks in order and leaves out one that names no provider" do
+        expect(RAAF::DSL::Config.fallbacks_for("routed_agent")).to eq(
+          [{ provider: :mistral, model: "zai-glm-5-3-flash", options: { region: "eu" } }]
+        )
+      end
     end
 
     context "with nothing configured" do
@@ -104,7 +104,9 @@ RSpec.describe RAAF::DSL::Agent, "provider and fallbacks" do
     end
   end
 
-  describe ".fallback" do
+  describe "in the class" do
+    let(:yml) { {} }
+
     it "collects the fallbacks in the order they were declared" do
       klass = agent_class do
         fallback provider: :mistral, model: "zai-glm-5-3-flash", region: :eu
@@ -133,6 +135,8 @@ RSpec.describe RAAF::DSL::Agent, "provider and fallbacks" do
   end
 
   describe "the estimated cost of a run another route answered" do
+    let(:yml) { {} }
+
     before { allow(RAAF::Usage::PricingDataManager.instance).to receive(:get_pricing).and_return(nil) }
 
     it "is counted at the price of the model that answered, not the one the agent names" do

@@ -101,7 +101,7 @@ module RAAF
       def initialize(region: nil, api_base: nil, **options)
         if region && api_base.nil?
           api_base = REGIONS.fetch(region.to_sym) do
-            raise ArgumentError, "Unknown Mistral region: #{region}. Available: #{REGIONS.keys.join(", ")}"
+            raise ArgumentError, "Unknown Mistral region: #{region}. Available: #{REGIONS.keys.join(', ')}"
           end
         end
 
@@ -160,7 +160,10 @@ module RAAF
           raise QuotaExceededError, "#{provider}: this key has no request allowance (0 requests a minute); " \
                                     "its plan includes no chat completions"
         end
-        raise APIError, "#{provider} API error: #{response.body.to_s[0, 500]}" if status == 422
+        if status == 422
+          detail = (error["detail"] || message || response.body).to_s[0, 500]
+          raise APIError, "#{provider} API error: #{detail}"
+        end
         raise APIError, "#{provider} API error: #{message}" if status == 400 && message
 
         super

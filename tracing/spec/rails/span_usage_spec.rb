@@ -410,7 +410,8 @@ RSpec.describe RAAF::Tracing::SpanUsage do
 
     it "reads it from a nested usage hash too" do
       usage = described_class.from_attributes(
-        "usage" => { "input_tokens" => 6000, "output_tokens" => 10, "input_tokens_details" => { "cached_tokens" => 4000 } },
+        "usage" => { "input_tokens" => 6000, "output_tokens" => 10,
+                     "input_tokens_details" => { "cached_tokens" => 4000 } },
         "model" => "gpt-4o"
       )
 

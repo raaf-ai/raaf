@@ -97,19 +97,19 @@ RSpec.describe RAAF::Models::MistralProvider do
   end
 
   describe "an answer in parts" do
-    let(:answer) do
-      super().merge("choices" => [{
-                      "message" => { "role" => "assistant", "content" => [
-                        { "type" => "thinking", "thinking" => [{ "type" => "text", "text" => "Let me think." }] },
-                        { "type" => "text", "text" => '{"verdict":' },
-                        { "type" => "text", "text" => '"yes"}' }
-                      ] },
-                      "finish_reason" => "stop"
-                    }])
+    let(:answer_in_parts) do
+      answer.merge("choices" => [{
+                     "message" => { "role" => "assistant", "content" => [
+                       { "type" => "thinking", "thinking" => [{ "type" => "text", "text" => "Let me think." }] },
+                       { "type" => "text", "text" => '{"verdict":' },
+                       { "type" => "text", "text" => '"yes"}' }
+                     ] },
+                     "finish_reason" => "stop"
+                   }])
     end
 
     it "keeps the answer and drops the reasoning" do
-      stub_request(:post, endpoint).to_return(status: 200, body: answer.to_json)
+      stub_request(:post, endpoint).to_return(status: 200, body: answer_in_parts.to_json)
       result = provider.chat_completion(messages: messages, model: "zai-glm-5-3-flash")
 
       expect(result.dig("choices", 0, "message", "content")).to eq('{"verdict":"yes"}')

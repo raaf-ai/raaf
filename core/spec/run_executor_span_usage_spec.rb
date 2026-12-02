@@ -11,9 +11,8 @@ RSpec.describe RAAF::RunExecutor, "#populate_span_usage" do
   end
 
   it "writes how much of the input the provider read from its cache" do
-    executor.send(:populate_span_usage, span, result_with(
-      input_tokens: 6000, output_tokens: 10, total_tokens: 6010, input_tokens_details: { cached_tokens: 4096 }
-    ))
+    usage = { input_tokens: 6000, output_tokens: 10, total_tokens: 6010, input_tokens_details: { cached_tokens: 4096 } }
+    executor.send(:populate_span_usage, span, result_with(usage))
 
     expect(span[:attributes]).to include(input_tokens: 6000, cached_input_tokens: 4096)
   end
@@ -49,9 +48,8 @@ RSpec.describe RAAF::RunExecutor, "#populate_span_usage" do
     end
 
     it "writes the provider and model that answered, and that it was a failover" do
-      executor.send(:populate_span_usage, span, result_with(
-                                                  input_tokens: 300, output_tokens: 30, total_tokens: 330, served_by: [mistral]
-                                                ))
+      usage = { input_tokens: 300, output_tokens: 30, total_tokens: 330, served_by: [mistral] }
+      executor.send(:populate_span_usage, span, result_with(usage))
 
       expect(span[:attributes]).to include(
         "served_by.provider": "Mistral", "served_by.model": "zai-glm-5-3-flash",
@@ -61,9 +59,8 @@ RSpec.describe RAAF::RunExecutor, "#populate_span_usage" do
     end
 
     it "writes every route with its own usage when more than one answered" do
-      executor.send(:populate_span_usage, span, result_with(
-                                                  input_tokens: 400, output_tokens: 50, total_tokens: 450, served_by: [hetzner, mistral]
-                                                ))
+      usage = { input_tokens: 400, output_tokens: 50, total_tokens: 450, served_by: [hetzner, mistral] }
+      executor.send(:populate_span_usage, span, result_with(usage))
 
       expect(span[:attributes]).to include("served_by.model": "zai-glm-5-3-flash", "served_by.failover": true)
       expect(span[:attributes][:"served_by.routes"]).to contain_exactly(
