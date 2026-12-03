@@ -863,14 +863,26 @@ module RAAF
               converted_tools << tool
             end
           when RAAF::FunctionTool
-            # Convert FunctionTool to Responses API format
-            converted_tools << {
-              type: "function",
-              name: tool.name,
-              description: tool.description,
-              parameters: prepare_function_parameters(tool.parameters),
-              strict: determine_strict_mode(tool.parameters)
-            }
+            # Convert FunctionTool to Responses API format. A tool that opts out
+            # of strict mode keeps its schema as written: strict mode would make
+            # every optional parameter required.
+            converted_tools << if tool.strict == false
+                                 {
+                                   type: "function",
+                                   name: tool.name,
+                                   description: tool.description,
+                                   parameters: tool.parameters || {},
+                                   strict: false
+                                 }
+                               else
+                                 {
+                                   type: "function",
+                                   name: tool.name,
+                                   description: tool.description,
+                                   parameters: prepare_function_parameters(tool.parameters),
+                                   strict: determine_strict_mode(tool.parameters)
+                                 }
+                               end
           else
             # Check for WebSearchTool if it's defined
             if defined?(RAAF::Tools::WebSearchTool) && tool.is_a?(RAAF::Tools::WebSearchTool)

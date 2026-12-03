@@ -78,7 +78,10 @@ module RAAF
     #   @return [Method, Proc, Object] The underlying Ruby callable (any object with #call method)
     # @!attribute [rw] is_enabled
     #   @return [Boolean, Proc, nil] Controls whether the tool is available
-    attr_reader :name, :description, :parameters, :callable
+    # @!attribute [r] strict
+    #   @return [Boolean, nil] false sends the schema as written, without strict
+    #     structured-output rules; nil lets the provider decide from the schema
+    attr_reader :name, :description, :parameters, :callable, :strict
     attr_accessor :is_enabled
 
     ##
@@ -90,6 +93,8 @@ module RAAF
     # @param parameters [Hash, nil] Optional parameter schema (auto-extracted if nil)
     # @param is_enabled [Boolean, Proc, nil] Optional enablement control
     # @param throttle [Hash, nil] Optional throttle configuration (rpm:, burst:, timeout:, enabled:)
+    # @param strict [Boolean, nil] Pass false for a schema written elsewhere, such as an
+    #   MCP server's, whose optional parameters must stay optional
     #
     # @example Auto-extraction from method
     #   def search(query:)
@@ -120,8 +125,9 @@ module RAAF
     #     throttle: { rpm: 60, enabled: true }
     #   )
     #
-    def initialize(callable, name: nil, description: nil, parameters: nil, is_enabled: nil, throttle: nil)
+    def initialize(callable, name: nil, description: nil, parameters: nil, is_enabled: nil, throttle: nil, strict: nil)
       @callable = callable
+      @strict = strict
       @name = name || extract_name(callable)
       @description = description || extract_description(callable)
 
