@@ -1031,6 +1031,28 @@ end
 
 All options and the retry and cache behaviour: `mcp/README.md`.
 
+## Skills
+
+`skills` gives an agent the skills in one or more folders (see `core/CLAUDE.md`
+§ Skills for the format and the tools).
+
+```ruby
+class AssistantAgent < RAAF::DSL::Agent
+  agent_name "Assistant"
+  model "gpt-4o"
+
+  skills "app/ai/skills", only: %w[prospect-brief daily-briefing]
+  skill RAAF::Skills::Skill.new(name: "greet", description: "Greets a new user", instructions: "...")
+end
+```
+
+- The agent's instructions get the `<available_skills>` list, before any
+  `<mcp_instructions>`, and its tools get `skill` (plus `read_skill_file` when a
+  skill has other files).
+- A relative folder is read from the working directory. A folder given as a
+  Proc runs on the agent instance.
+- `only:` with a name no skill has raises, so a renamed skill is caught.
+
 ## Tool Registration (v2.0.0+)
 
 ### Unified Tool API

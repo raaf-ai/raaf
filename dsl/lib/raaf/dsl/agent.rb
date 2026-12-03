@@ -22,6 +22,7 @@ require_relative "incremental_processor"
 require_relative "tool_execution_config"
 require_relative "agent_tool_integration"
 require_relative "agent_mcp_integration"
+require_relative "agent_skills_integration"
 require_relative "agent_streaming_methods"
 
 module RAAF
@@ -60,6 +61,7 @@ module RAAF
       include RAAF::DSL::IncrementalProcessing
       include RAAF::DSL::AgentToolIntegration
       include RAAF::DSL::AgentMCPIntegration
+      include RAAF::DSL::AgentSkillsIntegration
       include RAAF::DSL::AgentStreamingMethods
 
       # Configuration DSL methods - consolidated from AgentDsl and AgentHooks
@@ -2076,9 +2078,10 @@ module RAAF
           end
         end
 
-        # Append what the agent's MCP servers say about their own tools
-        guidance = mcp_instructions
-        guidance ? "#{instructions}\n\n#{guidance}" : instructions
+        # Append the skills the agent can load, and what its MCP servers say
+        # about their own tools
+        extras = [skills_instructions, mcp_instructions].compact
+        extras.empty? ? instructions : [instructions, *extras].compact.join("\n\n")
       end
 
       # Build base system instructions (original logic)
