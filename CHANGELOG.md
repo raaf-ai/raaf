@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Skills in the Agent Skills format (`RAAF::Skills`): an agent sees each skill's
+  name and description, and loads its instructions with the `skill` tool and its
+  other files with `read_skill_file`. DSL agents declare them with `skills` and `skill`.
+- `raaf-mcp`: the tools of an MCP server for any agent, and `mcp_server` in the DSL.
+
 ## [0.1.0] - 2025-06-20
 
 ### Added
