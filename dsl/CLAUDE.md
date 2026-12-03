@@ -1004,6 +1004,33 @@ end
 See the comprehensive migration guide for step-by-step instructions:
 `.agent-os/specs/2025-10-10-agent-level-tool-execution-conveniences/DSL_WRAPPER_MIGRATION_GUIDE.md`
 
+## MCP Servers
+
+`mcp_server` gives an agent the tools of an MCP server. The client lives in the
+`raaf-mcp` gem, which is loaded on the first `mcp_server`, so the app's Gemfile
+needs `gem "raaf-mcp"`.
+
+```ruby
+class SupportAgent < RAAF::DSL::Agent
+  agent_name "Support"
+  model "gpt-4o"
+
+  mcp_server :docs,
+             url: "https://mcp.example.com/mcp",          # or command:, args:, env: for stdio
+             headers: -> { { "Authorization" => "Bearer #{docs_token}" } },
+             allowed_tools: %w[search fetch]              # tools: docs_search, docs_fetch
+end
+```
+
+- An option given as a Proc runs on the agent instance, so it can read context.
+- The server's instructions are added to the agent's in a `<mcp_instructions>`
+  block. Pass `instructions: false` to leave them out.
+- A server that cannot be reached raises `RAAF::MCP::ConnectionError`. With
+  `optional: true`, the agent runs without that server's tools instead.
+- Servers are shared per process (`RAAF::MCP.server`), and so is their connection.
+
+All options and the retry and cache behaviour: `mcp/README.md`.
+
 ## Tool Registration (v2.0.0+)
 
 ### Unified Tool API

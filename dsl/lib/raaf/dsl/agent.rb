@@ -21,6 +21,7 @@ require_relative "incremental_processing"
 require_relative "incremental_processor"
 require_relative "tool_execution_config"
 require_relative "agent_tool_integration"
+require_relative "agent_mcp_integration"
 require_relative "agent_streaming_methods"
 
 module RAAF
@@ -58,6 +59,7 @@ module RAAF
       include RAAF::DSL::AutoMerge
       include RAAF::DSL::IncrementalProcessing
       include RAAF::DSL::AgentToolIntegration
+      include RAAF::DSL::AgentMCPIntegration
       include RAAF::DSL::AgentStreamingMethods
 
       # Configuration DSL methods - consolidated from AgentDsl and AgentHooks
@@ -2063,21 +2065,20 @@ module RAAF
 
       # RAAF DSL method - build system instructions using resolver system
       def build_instructions
-        base_instructions = build_base_instructions
+        instructions = build_base_instructions
 
         # Append schema instructions if in tolerant or partial mode
         schema_def = build_schema
         if schema_def && schema_def.is_a?(Hash) && schema_def[:config]
           validation_mode = schema_def[:config][:mode]
           if %i[tolerant partial].include?(validation_mode)
-            schema_instructions = build_schema_instructions(schema_def)
-            return "#{base_instructions}
-
-#{schema_instructions}"
+            instructions = "#{instructions}\n\n#{build_schema_instructions(schema_def)}"
           end
         end
 
-        base_instructions
+        # Append what the agent's MCP servers say about their own tools
+        guidance = mcp_instructions
+        guidance ? "#{instructions}\n\n#{guidance}" : instructions
       end
 
       # Build base system instructions (original logic)
