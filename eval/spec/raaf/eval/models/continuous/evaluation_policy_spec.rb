@@ -222,7 +222,11 @@ RSpec.describe RAAF::Eval::Models::EvaluationPolicy, type: :model do
         create(:evaluation_policy, sampling_mode: "all", max_daily_evaluations: 10, today_evaluation_count: 5)
       end
 
-      it "samples when under limit" do
+      # Late in the day the pace has released the whole cap, so only the limit
+      # itself decides. Earlier, the pace holds this policy back (see
+      # PolicyMatcher's "holds back a burst at the start of the day").
+      it "samples when under limit and behind its pace" do
+        allow(Time).to receive(:current).and_return(Time.current.end_of_day)
         expect(policy.should_sample?).to be true
       end
 

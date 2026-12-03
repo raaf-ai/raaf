@@ -355,8 +355,11 @@ RSpec.describe "Continuous Evaluation End-to-End Flow", type: :integration do
       # The counter advances when an evaluation actually runs, so a burst of
       # spans is admitted before the first of them finishes -- which is why the
       # job checks the cap again before it spends anything. Here the counter is
-      # advanced by hand to stand in for those completed runs.
+      # advanced by hand to stand in for those completed runs. The clock stands
+      # at the end of the day, when the pace has released the whole cap, so the
+      # limit is what stops the third span.
       it "stops enqueueing after daily limit is reached" do
+        allow(Time).to receive(:current).and_return(Time.current.end_of_day)
         enqueue_count = 0
         allow(RAAF::Rails::Continuous::EvaluationJob).to receive(:perform_later) do
           enqueue_count += 1
