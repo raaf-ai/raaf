@@ -57,7 +57,7 @@ remote_script() {
 # Gems in dependency order: core first, so a break there is reported before
 # every downstream gem fails for the same reason. Mirrors SPEC_GEMS in the
 # root Rakefile.
-ALL_GEMS=(core providers tracing dsl memory guardrails tools eval rails)
+ALL_GEMS=(core providers tracing dsl mcp memory guardrails tools eval rails)
 
 # --- what to run -------------------------------------------------------------
 declare -a GEMS=() SCOPES=()

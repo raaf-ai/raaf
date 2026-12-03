@@ -37,7 +37,6 @@ require_relative "raaf/tools/file_search_tool"
 require_relative "raaf/tools/web_search_tool"
 require_relative "raaf/tools/computer_tool"
 require_relative "raaf/tools/local_shell_tool"
-require_relative "raaf/tools/mcp_tool"
 
 # New advanced features
 require_relative "raaf/run_result_streaming"

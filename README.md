@@ -722,6 +722,7 @@ RAAF is organized as a mono-repo containing multiple independent gems, allowing 
 - raaf-compliance — Compliance and audit (see compliance/)
 
 ### Advanced Features
+- raaf-mcp — Tools from MCP servers, over Streamable HTTP or stdio (see mcp/)
 - raaf-memory — Memory/vector search (see memory/)
 - raaf-streaming — Streaming and async (see core/ and tracing/)
 - raaf-tracing — Monitoring/observability (see tracing/)
@@ -737,6 +738,7 @@ RAAF is organized as a mono-repo containing multiple independent gems, allowing 
 - DSL and pipelines: dsl/
 - Providers: providers/
 - Tools: tools/
+- MCP servers: mcp/
 - Guardrails: guardrails/
 - Memory: memory/
 - Tracing: tracing/

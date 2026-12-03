@@ -25,6 +25,7 @@ GEMS = %w[
   core
   dsl
   guardrails
+  mcp
   memory
   providers
   tools
@@ -39,6 +40,7 @@ SPEC_GEMS = %w[
   providers
   tracing
   dsl
+  mcp
   memory
   guardrails
   tools

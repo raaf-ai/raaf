@@ -155,6 +155,7 @@ RAAF is organized as a **mono-repo** with focused gems:
 - **[tracing/](tracing/)** - Comprehensive monitoring with Python SDK compatibility  
 - **[memory/](memory/)** - Context persistence and vector storage
 - **[tools/](tools/)** - Pre-built tools (web search, files, code execution)
+- **[mcp/](mcp/)** - Tools from MCP servers (Streamable HTTP or stdio), built on the official `mcp` gem
 - **[guardrails/](guardrails/)** - Security and safety filters
 - **[providers/](providers/)** - Multi-provider support (OpenAI, Anthropic, Groq, etc.)
 - **[dsl/](dsl/)** - Ruby DSL for declarative agent building

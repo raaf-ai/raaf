@@ -2,7 +2,11 @@
 
 source "https://rubygems.org"
 
-# No gemspec: this directory ships source, not a packaged gem.
+gemspec
+
+# Local mono-repo dependencies
+gem "raaf-core", path: "../core"
+gem "raaf-dsl", path: "../dsl"
 
 group :development do
   gem "rake", "~> 13.0"
@@ -10,15 +14,12 @@ group :development do
 end
 
 group :test do
+  gem "faraday-rack", "~> 2.0"
+  gem "rack-test"
   gem "rspec", "~> 3.0"
-  gem "simplecov", "~> 0.22"
-  gem "vcr", "~> 6.1"
-  gem "webmock", "~> 3.18"
 end
 
 group :development, :test do
-  gem "pry", "~> 0.14"
-  gem "pry-byebug", "~> 3.10"
   gem "rubocop", "~> 1.21"
   gem "rubocop-rake", "~> 0.6"
   gem "rubocop-rspec", "~> 3.0"
