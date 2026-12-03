@@ -61,6 +61,34 @@ response["data"]["weather"] # ✅ Works
 - **FunctionTool** (`lib/raaf/function_tool.rb`) - Tool wrapper for Ruby methods with throttling support
 - **ProviderRegistry** (`lib/raaf/provider_registry.rb`) - **NEW** - Provider detection and instantiation from short names
 
+## Skills
+
+`RAAF::Skills` (`lib/raaf/skills/`) gives an agent skills in the Agent Skills
+format: folders with a `SKILL.md` (YAML frontmatter with a `description`, then
+the instructions) and any other files the instructions refer to.
+
+```ruby
+library = RAAF::Skills.load("app/ai/skills", only: %w[prospect-brief])
+agent = RAAF::Agent.new(
+  name: "Assistant", model: "gpt-4o",
+  instructions: ["You help sales reps.", library.instructions].compact.join("\n\n"),
+  tools: library.tools
+)
+```
+
+- `library.instructions` lists each offered skill's name and description in an
+  `<available_skills>` block. A skill without a description, or with
+  `autoinvoke: false`, is left out of the list but can still be loaded by name.
+- `library.tools` holds `skill(name)`, which returns the instructions and the
+  skill's other files, and `read_skill_file(skill, path)` when any skill has
+  such files. That tool reads only inside the skill's own folder (symlinks
+  are followed before the check), text files only, up to 100 KB.
+- A `SKILL.md` without frontmatter counts as a skill without a description.
+  Frontmatter that is not valid YAML raises `RAAF::Skills::InvalidSkill`.
+- Scripts in a skill are never run.
+- A skill can also be defined in code:
+  `RAAF::Skills::Skill.new(name:, description:, instructions:)`.
+
 ## Provider Registry
 
 The **ProviderRegistry** provides automatic provider detection and a clean DSL for provider configuration:
