@@ -177,6 +177,10 @@ module RAAF
             attrs["provider"] = new_provider
           end
 
+          # Who answered the replay. The copy of the original's says who
+          # answered the original, which a replay of this span would follow.
+          replace_served_route(attrs, result)
+
           # Update conversation messages for replayability
           if messages.present?
             attrs["agent.conversation_messages"] = messages.is_a?(String) ? messages : messages.to_json
@@ -234,6 +238,22 @@ module RAAF
           end
         rescue StandardError
           obj
+        end
+
+        ##
+        # Put the route that answered the replay in place of the original's
+        # +served_by.*+ attributes, or none when the replay does not say.
+        #
+        # @param attrs [Hash] The replayed span's attributes, changed in place
+        # @param result [Hash] Result from SpanReplayer
+        def replace_served_route(attrs, result)
+          attrs.delete("served_by")
+          attrs.delete_if { |key, _value| key.to_s.start_with?("served_by.") }
+          return if result[:provider].blank?
+
+          attrs["served_by.provider"] = result[:provider].to_s
+          attrs["served_by.model"] = result[:model] if result[:model].present?
+          attrs["served_by.region"] = result[:region].to_s if result[:region].present?
         end
 
         ##

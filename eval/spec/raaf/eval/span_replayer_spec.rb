@@ -2,6 +2,32 @@
 
 require "spec_helper"
 
+# Stand-ins for the providers in raaf-providers, which this gem does not load.
+module SpanReplayerSpec
+  # A provider that keeps what it was built with and what it was asked.
+  Gateway = Class.new do
+    attr_reader :options, :requests
+
+    def initialize(**options)
+      @options = options
+      @requests = []
+    end
+
+    def responses_completion(**params)
+      @requests << params
+      { "choices" => [{ "message" => { "content" => '{"score":80}' } }],
+        "usage" => { "input_tokens" => 10, "output_tokens" => 5, "total_tokens" => 15 } }
+    end
+  end
+
+  # The same for a provider with regions, as Mistral has.
+  Regional = Class.new(Gateway) do
+    def initialize(region: nil, **options)
+      super
+    end
+  end
+end
+
 RSpec.describe RAAF::Eval::SpanReplayer do
   let(:span) do
     instance_double(
@@ -214,22 +240,97 @@ RSpec.describe RAAF::Eval::SpanReplayer do
   end
 
   describe "the provider a replay runs on" do
-    let(:attributes) { { "agent.model" => "gemini-3.8-flash" } }
-    let(:gateway) { Object.new }
+    let(:built) { [] }
 
-    it "is built from the registry when asked for by a name the replayer does not spell out" do
-      allow(RAAF::ProviderRegistry).to receive(:registered?).with(:hetzner).and_return(true)
-      allow(RAAF::ProviderRegistry).to receive(:create).with(:hetzner).and_return(gateway)
-
-      expect(replayer.send(:build_provider, "zai-org/GLM-5.3-Flash", { provider: :hetzner })).to be(gateway)
+    before do
+      { "HetznerProvider" => SpanReplayerSpec::Gateway, "MistralProvider" => SpanReplayerSpec::Regional,
+        "GeminiProvider" => SpanReplayerSpec::Gateway }.each { |name, stand_in| stub_const("RAAF::Models::#{name}", stand_in) }
+      allow(RAAF::ProviderRegistry).to receive(:create).and_wrap_original do |original, *args, **options|
+        original.call(*args, **options).tap { |provider| built << provider }
+      end
+      allow(RAAF::Models::ResponsesProvider).to receive(:new).and_raise("the replay went to OpenAI")
     end
 
-    it "is the default provider when the name is unknown" do
-      allow(RAAF::ProviderRegistry).to receive(:registered?).with(:nowhere).and_return(false)
-      default_provider = instance_double(RAAF::Models::ResponsesProvider)
-      allow(RAAF::Models::ResponsesProvider).to receive(:new).with(no_args).and_return(default_provider)
+    def replayer_for(model, served = {}, **attributes)
+      attributes = { "agent.name" => "ProspectScorer", "agent.model" => model,
+                     "agent.conversation_messages" => JSON.generate([{ role: "user", content: "Score" }]) }
+                   .merge(attributes)
+      span = instance_double("RAAF::Rails::Tracing::SpanRecord", span_id: "span_abc123",
+                                                                 span_attributes: attributes, **served)
+      described_class.new(span)
+    end
 
-      expect(replayer.send(:build_provider, "some-model", { provider: :nowhere })).to be(default_provider)
+    def hetzner = { served_provider: "Hetzner", served_model: "zai-org/GLM-5.3-Flash", served_region: nil }
+    def mistral_eu = { served_provider: "Mistral", served_model: "zai-glm-5-3-flash", served_region: "eu" }
+
+    it "replays at Hetzner when Hetzner answered the original call", :aggregate_failures do
+      result = replayer_for("zai-org/GLM-5.3-Flash", hetzner).replay
+
+      expect(result).to include(success: true, provider: :hetzner, model: "zai-org/GLM-5.3-Flash")
+      expect(built.last.requests.last[:model]).to eq("zai-org/GLM-5.3-Flash")
+    end
+
+    it "replays at Mistral EU, under Mistral's model id, when the call failed over there", :aggregate_failures do
+      result = replayer_for("zai-org/GLM-5.3-Flash", mistral_eu).replay
+
+      expect(result).to include(success: true, provider: :mistral, region: "eu", model: "zai-glm-5-3-flash")
+      expect(built.last.options).to include(region: :eu)
+      expect(built.last.requests.last[:model]).to eq("zai-glm-5-3-flash")
+    end
+
+    it "keeps the served route when the model override names the model the agent asked for" do
+      expect(replayer_for("zai-org/GLM-5.3-Flash", mistral_eu).replay(model: "zai-org/GLM-5.3-Flash"))
+        .to include(success: true, provider: :mistral, model: "zai-glm-5-3-flash")
+    end
+
+    it "reads the route from the attributes of a span without the columns, at Mistral's default region",
+       :aggregate_failures do
+      replayer = replayer_for("zai-org/GLM-5.3-Flash", {}, "served_by.provider" => "mistral",
+                                                           "served_by.model" => "zai-glm-5-3-flash")
+
+      expect(replayer.replay).to include(success: true, provider: :mistral, model: "zai-glm-5-3-flash", region: nil)
+      expect(built.last.options).to eq(region: nil)
+    end
+
+    it "replays on the provider the agent configures when the span names none" do
+      stub_const("RAAF::DSL::Config", Class.new { def self.provider_for(_agent_name) = :hetzner })
+
+      expect(replayer_for("zai-org/GLM-5.3-Flash").replay)
+        .to include(success: true, provider: :hetzner, model: "zai-org/GLM-5.3-Flash")
+    end
+
+    it "replays a Gemini model at Gemini, as before" do
+      expect(replayer_for("gemini-3.8-flash").replay).to include(success: true, provider: :gemini)
+    end
+
+    it "fails for a model no provider is known for, instead of sending it to OpenAI", :aggregate_failures do
+      result = replayer_for("zai-org/GLM-5.3-Flash").replay
+
+      expect(result).to include(success: false, error_class: "ArgumentError")
+      expect(result[:error]).to include('no provider is known for model "zai-org/GLM-5.3-Flash"')
+      expect(RAAF::ProviderRegistry).not_to have_received(:create)
+    end
+
+    it "goes where an overriding model is served, not where the recorded one was" do
+      expect(replayer_for("zai-org/GLM-5.3-Flash", hetzner).replay(model: "gemini-3.8-flash"))
+        .to include(success: true, provider: :gemini)
+    end
+
+    it "uses an explicit provider name over the route on the span" do
+      expect(replayer_for("zai-org/GLM-5.3-Flash", mistral_eu).replay(provider: "hetzner"))
+        .to include(success: true, provider: :hetzner, model: "zai-org/GLM-5.3-Flash")
+    end
+
+    it "uses a provider instance as given", :aggregate_failures do
+      instance = SpanReplayerSpec::Gateway.new
+
+      expect(replayer_for("zai-org/GLM-5.3-Flash", mistral_eu).replay(provider: instance)).to include(success: true)
+      expect(instance.requests.size).to eq(1)
+    end
+
+    it "fails for a provider name the registry does not know" do
+      expect(replayer_for("zai-org/GLM-5.3-Flash").replay(provider: :nowhere))
+        .to include(success: false, error_class: "ArgumentError")
     end
   end
 end

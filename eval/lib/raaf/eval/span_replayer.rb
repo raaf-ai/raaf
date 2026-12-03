@@ -29,6 +29,11 @@ module RAAF
     #   )
     #
     class SpanReplayer
+      # The names a span or a caller may use for a provider that are not its
+      # registry key. A span records the provider's display name, and only
+      # OVHcloud's differs from its key by more than case.
+      PROVIDER_ALIASES = { ovhcloud: :ovh, google: :gemini }.freeze
+
       attr_reader :span
 
       ##
@@ -42,23 +47,26 @@ module RAAF
       ##
       # Replay the API call captured in the span
       #
-      # @param overrides [Hash] Override any settings (model, temperature, etc.)
-      # @return [Hash] Result with :success, :content, :usage, :raw_response keys
+      # The replay runs where the original call was answered; see
+      # {#resolve_route} for the order the provider is chosen in.
+      #
+      # @param overrides [Hash] Override any settings (model, temperature, provider, etc.)
+      # @return [Hash] Result with :success, :content, :usage, :raw_response,
+      #   :model, :provider (registry key, nil for a given instance) and :region keys
       def replay(**overrides)
         started_at = Time.current
 
         # Extract original configuration
         messages = extract_messages
-        model = overrides[:model] || extract_model
+        validate_messages!(messages)
+        validate_model!(overrides[:model].presence || extract_model)
+
+        # Where the replay goes, and under which model id that host knows it
+        route = resolve_route(overrides)
+        model = route[:model]
         settings = extract_model_settings.merge(overrides.except(:model))
         response_format = extract_response_format
-
-        # Validate we have the minimum required data
-        validate_messages!(messages)
-        validate_model!(model)
-
-        # Get the appropriate provider
-        provider = build_provider(model, overrides)
+        provider = route[:provider]
 
         # Build the request parameters
         request_params = build_request_params(
@@ -95,6 +103,8 @@ module RAAF
           raw_response: response,
           duration_ms: duration_ms,
           model: model,
+          provider: route[:provider_type],
+          region: route[:region],
           settings: settings
         }
       rescue StandardError => e
@@ -310,85 +320,156 @@ module RAAF
       end
 
       ##
-      # Build the appropriate provider for the model
-      # @param model [String] Model name
-      # @param overrides [Hash] Override options
-      # @return [Object] Provider instance
-      def build_provider(model, overrides)
-        # Use provider override if specified (can be a provider instance or a string name)
-        if overrides[:provider]
-          # If it's already a provider instance, return it directly
-          return overrides[:provider] unless overrides[:provider].is_a?(String) || overrides[:provider].is_a?(Symbol)
+      # Where a replay goes: the provider, the model id that host knows the
+      # model by, and the region. The first source that names a provider wins:
+      #
+      # 1. +overrides[:provider]+, a provider instance or a name;
+      # 2. the route that answered the original call (+served_provider+,
+      #    +served_model+, +served_region+). Behind a FallbackProvider that is
+      #    the route the call failed over to, under its own model id;
+      # 3. the +provider:+ the agent's YAML configuration names;
+      # 4. what ProviderRegistry.detect makes of the model id.
+      #
+      # A model override other than the recorded model skips 2 and 3, which
+      # are about the recorded one. Without any provider this raises rather
+      # than send the span to OpenAI: a gateway model id such as
+      # "zai-org/GLM-5.3-Flash" is one no pattern recognises, and a replay at
+      # OpenAI fails without a key or, worse, hands the prompt to a party the
+      # original call never went to.
+      #
+      # @param overrides [Hash] The overrides given to {#replay}
+      # @return [Hash] :provider (instance), :provider_type, :model, :region
+      # @raise [ArgumentError] when no provider can be found or built
+      def resolve_route(overrides)
+        recorded = extract_model
+        model = overrides[:model].presence || recorded
+        explicit = overrides[:provider]
+        explicit = nil if explicit.respond_to?(:empty?) && explicit.empty?
 
-          # It's a provider name string/symbol, use it to determine provider type
-          provider_type = overrides[:provider].to_sym
-        else
-          # Detect provider from model name
-          provider_type = RAAF::ProviderRegistry.detect(model)
+        return { provider: explicit, provider_type: nil, model: model, region: nil } if explicit && !name?(explicit)
+
+        route = if explicit
+                  { provider_type: provider_key(explicit), model: model }
+                elsif model_kept?(model, recorded)
+                  served_route(recorded) || configured_route(model) || detected_route(model)
+                else
+                  detected_route(model)
+                end
+
+        unless route && route[:provider_type]
+          raise ArgumentError,
+                "Cannot replay: no provider is known for model #{model.inspect}. " \
+                "The span records none, the agent configures none, and the model id matches no provider. " \
+                "Pass provider: to replay it."
         end
 
-        RAAF.logger.info "[SpanReplayer] Detected provider type: #{provider_type} for model: #{model}"
+        RAAF.logger.info "[SpanReplayer] Replaying on #{route[:provider_type]}" \
+                         "#{" (#{route[:region]})" if route[:region]} with model #{route[:model]}"
 
-        case provider_type
-        when :openai, :responses
-          RAAF::Models::ResponsesProvider.new
-        when :anthropic
-          if defined?(RAAF::Models::AnthropicProvider)
-            RAAF::Models::AnthropicProvider.new
-          else
-            RAAF.logger.warn "[SpanReplayer] AnthropicProvider not available, falling back to ResponsesProvider"
-            RAAF::Models::ResponsesProvider.new
-          end
-        when :gemini, :google
-          if defined?(RAAF::Models::GeminiProvider)
-            RAAF::Models::GeminiProvider.new
-          else
-            RAAF.logger.warn "[SpanReplayer] GeminiProvider not available, falling back to ResponsesProvider"
-            RAAF::Models::ResponsesProvider.new
-          end
-        when :groq
-          if defined?(RAAF::Models::GroqProvider)
-            RAAF::Models::GroqProvider.new
-          else
-            RAAF.logger.warn "[SpanReplayer] GroqProvider not available, falling back to ResponsesProvider"
-            RAAF::Models::ResponsesProvider.new
-          end
-        when :perplexity
-          if defined?(RAAF::Models::PerplexityProvider)
-            RAAF::Models::PerplexityProvider.new
-          else
-            RAAF.logger.warn "[SpanReplayer] PerplexityProvider not available, falling back to ResponsesProvider"
-            RAAF::Models::ResponsesProvider.new
-          end
-        when :xai
-          if defined?(RAAF::Models::XAIProvider)
-            RAAF::Models::XAIProvider.new
-          else
-            RAAF.logger.warn "[SpanReplayer] XAIProvider not available, falling back to ResponsesProvider"
-            RAAF::Models::ResponsesProvider.new
-          end
-        else
-          registered_provider(provider_type) || begin
-            RAAF.logger.info "[SpanReplayer] Using default ResponsesProvider for provider type: #{provider_type}"
-            RAAF::Models::ResponsesProvider.new
-          end
-        end
+        route.merge(provider: build_provider(route[:provider_type], route[:region]))
+      end
+
+      def name?(value)
+        value.is_a?(String) || value.is_a?(Symbol)
+      end
+
+      # A model override that names the recorded model, or the model the
+      # original call was answered with, keeps the recorded route.
+      def model_kept?(model, recorded)
+        model == recorded || (model.present? && model == served_value(:model))
       end
 
       ##
-      # A provider the registry knows by name, for the ones the list above
-      # does not spell out: the gateways (:scaleway, :ovh, :nebius, :hetzner)
-      # and the OpenAI-compatible vendors. A replay asked to run on one of
-      # them used to go to OpenAI, which then rejected the model id.
+      # The route that answered the original call, from the span's columns
+      # (migration 010) or, on a span without them, its attributes.
+      # @return [Hash, nil]
+      def served_route(recorded)
+        name = served_value(:provider)
+        return nil if name.blank?
+
+        key = provider_key(name)
+        unless key
+          RAAF.logger.warn "[SpanReplayer] The span was served by #{name}, which the registry does not know"
+          return nil
+        end
+
+        { provider_type: key, model: served_value(:model).presence || recorded, region: served_value(:region).presence }
+      end
+
+      def served_value(part)
+        column = :"served_#{part}"
+        value = span.public_send(column) if span.respond_to?(column)
+        value = @attrs["served_by.#{part}"] if value.blank?
+        value = @attrs.dig("served_by", part.to_s) if value.blank? && @attrs["served_by"].is_a?(Hash)
+        value.to_s.strip.presence
+      end
+
+      ##
+      # The provider the agent's YAML configuration names, when raaf-dsl is
+      # loaded and the span says which agent it is.
+      # @return [Hash, nil]
+      def configured_route(model)
+        agent_name = @attrs["agent.name"] || @attrs["agent_name"]
+        return nil if agent_name.blank? || !defined?(RAAF::DSL::Config) || !RAAF::DSL::Config.respond_to?(:provider_for)
+
+        key = provider_key(RAAF::DSL::Config.provider_for(agent_name))
+        key && { provider_type: key, model: model }
+      rescue StandardError => e
+        RAAF.logger.warn "[SpanReplayer] Could not read the configured provider of #{agent_name}: #{e.message}"
+        nil
+      end
+
+      def detected_route(model)
+        key = provider_key(RAAF::ProviderRegistry.detect(model))
+        key && { provider_type: key, model: model }
+      end
+
+      ##
+      # A provider name as the registry key: "Hetzner" and :hetzner both
+      # become :hetzner, "OVHcloud" becomes :ovh.
+      # @param name [String, Symbol, nil]
+      # @return [Symbol, nil] nil for a name the registry does not know
+      def provider_key(name)
+        return nil if name.blank?
+
+        key = name.to_s.downcase.gsub(/[^a-z0-9_]/, "").to_sym
+        key = PROVIDER_ALIASES.fetch(key, key)
+        key if RAAF::ProviderRegistry.registered?(key)
+      end
+
+      ##
+      # The provider instance for a registry key, in the region given where
+      # the provider has regions.
+      # @raise [ArgumentError] when the provider cannot be built
+      def build_provider(provider_type, region = nil)
+        registered_provider(provider_type, region) ||
+          raise(ArgumentError, "Cannot replay: provider #{provider_type} is unknown or cannot start")
+      end
+
+      ##
+      # A provider the registry knows by name. Every provider goes through
+      # here, the gateways (:hetzner, :mistral, :scaleway, :ovh, :nebius) as
+      # much as OpenAI or Gemini, so a name RAAF cannot build is an error
+      # rather than a replay at OpenAI.
       # @param provider_type [Symbol, nil] Provider short name
+      # @param region [String, nil] The region the original call ran in
       # @return [Object, nil] Provider instance, or nil when the name is unknown or it cannot start
-      def registered_provider(provider_type)
+      def registered_provider(provider_type, region = nil)
         return nil if provider_type.nil? || !RAAF::ProviderRegistry.registered?(provider_type)
 
-        RAAF::ProviderRegistry.create(provider_type)
+        options = region && regional?(provider_type) ? { region: region.to_s.downcase.to_sym } : {}
+        RAAF::ProviderRegistry.create(provider_type, **options)
       rescue StandardError => e
         RAAF.logger.warn "[SpanReplayer] Could not build provider #{provider_type}: #{e.message}"
         nil
+      end
+
+      # Whether the provider's constructor takes a region (Mistral does).
+      def regional?(provider_type)
+        class_path = RAAF::ProviderRegistry::PROVIDER_CLASSES[provider_type]
+        return false unless class_path && Object.const_defined?(class_path)
+
+        Object.const_get(class_path).instance_method(:initialize).parameters.any? { |_kind, name| name == :region }
       end
 
       ##

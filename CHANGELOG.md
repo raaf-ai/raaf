@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other files with `read_skill_file`. DSL agents declare them with `skills` and `skill`.
 - `raaf-mcp`: the tools of an MCP server for any agent, and `mcp_server` in the DSL.
 
+### Fixed
+- `RAAF::Eval::SpanReplayer` replays a span on the route that answered it: the
+  span's `served_provider`, `served_model` and `served_region`, so a call that
+  failed over to Mistral EU replays there under Mistral's model id. Without
+  them it takes the agent's configured `provider:`, then what the model id
+  says. A span no provider can be found for fails the replay instead of going
+  to OpenAI, so continuous evaluation falls back to historical mode. A
+  replayed span records the route its replay ran on.
+
 ## [0.1.0] - 2025-06-20
 
 ### Added
