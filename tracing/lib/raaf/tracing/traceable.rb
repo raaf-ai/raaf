@@ -734,13 +734,12 @@ module RAAF
       #     raise
       #   end
       def force_flush_traces
-        if defined?(RAAF::Tracing::TraceProvider)
-          RAAF::Tracing::TraceProvider.force_flush
-
-          # Give network time to complete (critical for error scenarios)
-          # This small sleep ensures HTTP requests complete before process exits
-          sleep(0.1)
-        end
+        # No sleep after it: BatchTraceProcessor#force_flush already waits
+        # until its queue is empty, and the at_exit shutdown in TraceProvider
+        # exports what is left when the process ends. A fixed sleep(0.1) here
+        # cost every TracedJob 100 ms, success or not, in a worker that keeps
+        # running anyway.
+        RAAF::Tracing::TraceProvider.force_flush if defined?(RAAF::Tracing::TraceProvider)
       rescue StandardError => e
         # Don't let flushing errors hide the original error
         # Use warn instead of raise to prevent masking the real exception
