@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `raaf-mcp`: the tools of an MCP server for any agent, and `mcp_server` in the DSL.
 
 ### Fixed
+- Two threads can grade two spans through one evaluator class. The evaluator a
+  class builds is shared, and it kept the fields, progress and events of a run
+  on itself: a run that ended while another was going pushed that one past 100%
+  (`InvalidProgressError`, "got: 190.0"), and a run that started replaced the
+  fields the other had been asked to grade. Each run now works on its own copy.
 - `RAAF::Eval::SpanReplayer` replays a span on the route that answered it: the
   span's `served_provider`, `served_model` and `served_region`, so a call that
   failed over to Mistral EU replays there under Mistral's model id. Without

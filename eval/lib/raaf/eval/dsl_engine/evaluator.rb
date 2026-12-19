@@ -53,10 +53,22 @@ module RAAF
         #     configuration :high_temp, temperature: 1.0
         #     baseline :low_temp
         #   end
-        def evaluate(span, configuration: nil, only_fields: nil)
+        def evaluate(span, configuration: nil, only_fields: nil, &)
+          # An evaluator class builds one evaluator and every worker thread uses
+          # it. A run keeps its fields, progress and events in instance
+          # variables, so each run works on its own copy: shared, a run that
+          # ended pushed the progress of one still going past 100%, and a run
+          # that started replaced the fields the other was asked to grade.
+          dup.run(span, configuration: configuration, only_fields: only_fields, &)
+        end
+
+        protected
+
+        # @return [DSL::EvaluationResult] Evaluation results
+        def run(span, configuration:, only_fields:, &block)
           @only_fields = only_fields&.map(&:to_sym)
-          if block_given?
-            evaluate_multi_config(span, &Proc.new)
+          if block
+            evaluate_multi_config(span, &block)
           else
             evaluate_single_config(span, configuration || :default)
           end
