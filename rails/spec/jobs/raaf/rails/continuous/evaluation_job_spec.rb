@@ -167,6 +167,37 @@ RSpec.describe RAAF::Rails::Continuous::EvaluationJob, type: :job do
       end
     end
 
+    # A consistency check that can neither replay the span nor find a repeat of
+    # its input refuses to grade. It has an entry of its own in a policy, so the
+    # refusal is written on that entry and the other entries keep their result.
+    context "with a consistency entry that has nothing to compare" do
+      let(:consistency_policy) do
+        replay = evaluator_config("consistency", check: "scores:consistency")
+                 .merge("check_specific_evaluators" => { "scores:consistency" => "consistency" },
+                        "check_consistency_modes" => { "scores:consistency" => "rerun" })
+        policy_with(replay, evaluator_config("token_limit"), name: "consistency-policy")
+      end
+
+      before do
+        stub_evaluator
+        described_class.perform_now(span_id: span.span_id, policy_id: consistency_policy.id)
+      end
+
+      it "grades the other entry and finishes the run as partial" do
+        expect(RAAF::Eval::Models::ContinuousEvaluationResult.where(evaluator_name: "token_limit").pluck(:status))
+          .to eq(["good"])
+        expect(RAAF::Eval::Models::EvaluationQueueItem.last.status).to eq("partial")
+      end
+
+      it "records why the consistency check gave no score" do
+        refused = RAAF::Eval::Models::ContinuousEvaluationResult.find_by(evaluator_name: "consistency")
+
+        expect(refused).to have_attributes(status: "error", score: nil)
+        expect(refused.details).to include("error_class" => "RAAF::Eval::NoComparableSpansError",
+                                           "error_message" => a_string_including("no input messages to key on"))
+      end
+    end
+
     # What was asked of a field is declared on the evaluator, and the console
     # used to reconstruct it by looking the class up when somebody opened the
     # result. That answers for the evaluator of the same name today rather than
